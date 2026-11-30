@@ -1,11 +1,14 @@
 /**
- * HeyGen TTS 集成
+ * HeyGen TTS 集成 - 返回音频URL而不是直接返回buffer
  * https://developers.heygen.com/docs/reference/create-audio
+ * 
+ * Note: HeyGen API 返回一个包含 audio_url 的 JSON 响应
+ * 调用方需要用第二个请求下载实际的音频文件
  */
 import { ApiError } from './security.js';
 
 /**
- * 调用 HeyGen TTS API
+ * 调用 HeyGen TTS API - 仅返回音频 URL
  * @param {object} options - 配置选项
  * @param {string} options.apiUrl - API 地址
  * @param {string} options.apiKey - API Key (X-Api-Key)
@@ -14,6 +17,7 @@ import { ApiError } from './security.js';
  * @param {string} options.text - 待合成文本
  * @param {AbortSignal} options.signal - 取消信号
  * @param {Function} options.fetch - Fetch 函数
+ * @returns {Promise<string>} 返回音频文件的 URL
  */
 export async function synthesizeHeyGen({ 
   apiUrl = 'https://api.heygen.com/v3/models/audio/tts', 
@@ -32,16 +36,13 @@ export async function synthesizeHeyGen({
     throw new ApiError(400, '待合成文本不能为空', 'VOICE_TEXT_EMPTY');
   }
 
-  if (!voiceId || voiceId.trim().length === 0) {
-    throw new ApiError(400, 'HeyGen 需要指定音色 ID', 'VOICE_ID_REQUIRED');
-  }
-
   // 构建请求体
   const body = {
     text: text.trim(),
     model: model,
     voice_id: voiceId.trim(),
-    format: 'wav' // HeyGen 推荐 WAV 格式
+    language: 'zh',
+    expressiveness_boost: 0.8
   };
 
   try {
@@ -75,65 +76,70 @@ export async function synthesizeHeyGen({
         // 如果解析 JSON 失败，使用默认错误消息
       }
 
-      // 特定错误码提示
+      // 特定错误码提示 - 所有上游错误都转换为 502
       if (response.status === 401 || response.status === 403) {
         errorMessage = 'HeyGen API Key 无效或无权限';
         errorCode = 'VOICE_AUTH_FAILED';
+      } else if (response.status === 402) {
+        errorMessage = 'HeyGen 当前模型额度不足';
+        errorCode = 'VOICE_QUOTA_EXCEEDED';
+      } else if (response.status === 422 || response.status === 400) {
+        errorMessage = 'HeyGen 请求参数错误，请检查音色 ID 和模型';
+        errorCode = 'VOICE_INVALID_REQUEST';
       } else if (response.status === 429) {
-        errorMessage = 'HeyGen 调用频率超限，请稍后重试';
+        errorMessage = 'HeyGen 调用频率超限或免费模型繁忙';
         errorCode = 'VOICE_RATE_LIMIT';
+      } else if (response.status === 503) {
+        errorMessage = 'HeyGen 当前模型繁忙或服务暂不可用';
+        errorCode = 'VOICE_SERVICE_BUSY';
       } else if (response.status === 404) {
         errorMessage = 'HeyGen 音色 ID 或模型不存在';
         errorCode = 'VOICE_ID_NOT_FOUND';
-      } else if (response.status === 400) {
-        errorMessage = 'HeyGen 请求参数错误，请检查音色 ID 和模型';
-        errorCode = 'VOICE_INVALID_REQUEST';
       }
 
-      throw new ApiError(response.status >= 500 ? 502 : response.status, errorMessage, errorCode);
+      // 所有上游错误统一返回 502
+      throw new ApiError(502, errorMessage, errorCode);
     }
 
-    // 检查响应内容类型
-    const contentType = response.headers.get('content-type') || '';
-    if (!contentType.includes('audio/')) {
-      throw new ApiError(502, 'HeyGen 返回了非音频内容', 'VOICE_INVALID_RESPONSE');
-    }
-
-    // 读取音频数据
+    // 读取 JSON 响应
     const buffer = Buffer.from(await response.arrayBuffer());
-
+    
     if (buffer.length === 0) {
-      throw new ApiError(502, 'HeyGen 返回了空音频', 'VOICE_EMPTY_AUDIO');
+      throw new ApiError(502, 'HeyGen 返回了空响应', 'VOICE_EMPTY_RESPONSE');
     }
 
-    if (buffer.length > 10 * 1024 * 1024) { // 10MB 限制
-      throw new ApiError(502, 'HeyGen 音频过大', 'VOICE_RESPONSE_LIMIT');
+    if (buffer.length > 64 * 1024) { // 64KB 限制（JSON响应不应该太大）
+      throw new ApiError(502, 'HeyGen 响应过大', 'VOICE_RESPONSE_LIMIT');
     }
 
-    return {
-      buffer,
-      contentType: 'audio/wav' // HeyGen 返回 WAV
-    };
+    // 解析 JSON
+    let data;
+    try {
+      data = JSON.parse(buffer.toString('utf8'));
+    } catch {
+      throw new ApiError(502, 'HeyGen 返回了无效的 JSON', 'VOICE_INVALID_RESPONSE');
+    }
+
+    // 提取音频 URL
+    const audioUrl = data?.data?.audio_url || data?.data?.url;
+    if (typeof audioUrl !== 'string' || !audioUrl) {
+      throw new ApiError(502, 'HeyGen 未返回有效的音频地址', 'VOICE_INVALID_RESPONSE');
+    }
+
+    return audioUrl;
   } catch (error) {
-    // 网络错误或取消
-    if (signal?.aborted) {
-      throw new ApiError(499, '语音合成请求已取消', 'VOICE_CANCELLED');
-    }
-
-    if (error.name === 'AbortError') {
-      throw new ApiError(499, '语音合成请求已取消', 'VOICE_CANCELLED');
-    }
-
-    if (error.code === 'ENOTFOUND' || error.code === 'ECONNREFUSED') {
-      throw new ApiError(502, 'HeyGen 服务不可达', 'VOICE_UPSTREAM_UNAVAILABLE');
-    }
-
     // 重新抛出已知的 ApiError
     if (error instanceof ApiError) {
       throw error;
     }
 
-    // 未知错误
-    throw new ApiError(502, `HeyGen 请求失败: ${error.message}`, 'VOICE_UPSTREAM_FAILED');
+    // 重新抛出 AbortError 和网络错误让 voiceOperation 处理
+    // voiceOperation 会根据错误代码添加适当的诊断信息
+    if (signal?.aborted || error.name === 'AbortError' || error.code) {
+      throw error;
+    }
+
+    // 其他未知错误 - 不要包含原始错误消息以防泄露敏感信息
+    throw new ApiError(502, 'HeyGen 请求失败', 'VOICE_UPSTREAM_FAILED');
   }
 }

@@ -258,79 +258,25 @@ export async function synthesizeTTS({
       fetch: request
     }));
   } else if (provider === 'heygen') {
-    if (!voiceId || !voiceId.trim()) {
-      throw new ApiError(400, 'HeyGen 需要指定音色 ID');
-    }
-    return voiceOperation(provider, '语音合成', VOICE_SYNTHESIS_TIMEOUT_MS.heygen, controller => synthesizeHeyGen({
-      apiUrl: apiUrl?.trim() || PROVIDER_DEFAULTS.heygen.apiUrl,
-      apiKey: cleanKey,
-      model: model?.trim() || PROVIDER_DEFAULTS.heygen.model,
-      voiceId: voiceId.trim(),
-      text: trimmedText,
-      signal: controller.signal,
-      fetch: request
-    }));
-  } else {
-    throw new ApiError(400, `不支持的语音服务商: ${provider}`);
-  }
-}
-    const endpoint = apiUrl?.trim() || PROVIDER_DEFAULTS.fish_audio.apiUrl;
-    const targetModel = model?.trim() || PROVIDER_DEFAULTS.fish_audio.model;
-    const targetRefId = voiceId?.trim();
-
-    return voiceOperation(provider, '语音合成', VOICE_SYNTHESIS_TIMEOUT_MS[provider], async controller => {
-      const response = await request(endpoint, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${cleanKey}`,
-          'Content-Type': 'application/json',
-          'model': targetModel
-        },
-        body: JSON.stringify({
-          text: trimmedText,
-          ...(targetRefId && { reference_id: targetRefId }),
-          format: 'mp3'
-        }),
-        signal: controller.signal
-      });
-
-      await assertVoiceResponse(response, 'Fish Audio', controller);
-
-      const contentType = response.headers.get('content-type') || 'audio/mpeg';
-      const buffer = await readVoiceBody(response, 8 * 1024 * 1024, controller);
-      if (!buffer.length || !/^audio\//i.test(contentType)) throw new ApiError(502, '语音服务未返回音频');
-      return { buffer, contentType };
-    });
-  } else if (provider === 'heygen') {
     const endpoint = apiUrl?.trim() || PROVIDER_DEFAULTS.heygen.apiUrl;
     const targetModel = model?.trim() || PROVIDER_DEFAULTS.heygen.model;
     const targetVoiceId = voiceId?.trim() || PROVIDER_DEFAULTS.heygen.voiceId;
 
-    const audioUrl = await voiceOperation(provider, '语音合成', VOICE_SYNTHESIS_TIMEOUT_MS[provider], async controller => {
-      const response = await request(endpoint, {
-        method: 'POST',
-        headers: {
-          'X-Api-Key': cleanKey,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          model: targetModel,
-          voice_id: targetVoiceId,
-          text: trimmedText,
-          language: 'zh',
-          expressiveness_boost: 0.8
-        }),
-        signal: controller.signal
-      });
+    // 第一阶段：获取音频 URL
+    const audioUrl = await voiceOperation(provider, '语音合成', VOICE_SYNTHESIS_TIMEOUT_MS.heygen, controller => synthesizeHeyGen({
+      apiUrl: endpoint,
+      apiKey: cleanKey,
+      model: targetModel,
+      voiceId: targetVoiceId,
+      text: trimmedText,
+      signal: controller.signal,
+      fetch: request
+    }));
+    
+    // 验证返回的音频 URL 是否安全（防止 SSRF）- 在两个阶段之间进行
+    assertVoiceUrl(audioUrl);
 
-      await assertVoiceResponse(response, 'HeyGen', controller);
-
-      const data = JSON.parse((await readVoiceBody(response, 64 * 1024, controller)).toString('utf8'));
-      const audioUrl = data?.data?.audio_url || data?.data?.url;
-      if (typeof audioUrl !== 'string' || !audioUrl) throw new ApiError(502, 'HeyGen 未返回有效的音频地址');
-      return audioUrl;
-    });
-
+    // 第二阶段：下载音频文件
     return voiceOperation(provider, '音频下载', VOICE_DOWNLOAD_TIMEOUT_MS, async controller => {
       const audioRes = await request(audioUrl, { signal: controller.signal });
       if (!audioRes.ok) throw new ApiError(502, `获取 HeyGen 音频文件失败 (${audioRes.status})`);

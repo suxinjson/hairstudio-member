@@ -72,19 +72,29 @@ export async function synthesizeFishAudio({
         // 如果解析 JSON 失败，使用默认错误消息
       }
 
-      // 特定错误码提示
+      // 特定错误码提示 - 所有上游错误都转换为 502
       if (response.status === 401) {
         errorMessage = 'Fish Audio API Key 无效或已过期';
         errorCode = 'VOICE_AUTH_FAILED';
+      } else if (response.status === 402) {
+        errorMessage = 'Fish Audio 当前模型额度不足';
+        errorCode = 'VOICE_QUOTA_EXCEEDED';
+      } else if (response.status === 422 || response.status === 400) {
+        errorMessage = 'Fish Audio 请求参数错误，请检查模型和音色 ID';
+        errorCode = 'VOICE_INVALID_REQUEST';
       } else if (response.status === 429) {
-        errorMessage = 'Fish Audio 调用频率超限，请稍后重试';
+        errorMessage = 'Fish Audio 调用频率超限或免费模型繁忙';
         errorCode = 'VOICE_RATE_LIMIT';
+      } else if (response.status === 503) {
+        errorMessage = 'Fish Audio 当前模型繁忙或服务暂不可用';
+        errorCode = 'VOICE_SERVICE_BUSY';
       } else if (response.status === 404) {
         errorMessage = 'Fish Audio 音色 ID 不存在或无权访问';
         errorCode = 'VOICE_ID_NOT_FOUND';
       }
 
-      throw new ApiError(response.status >= 500 ? 502 : response.status, errorMessage, errorCode);
+      // 所有上游错误统一返回 502
+      throw new ApiError(502, errorMessage, errorCode);
     }
 
     // 检查响应内容类型
@@ -109,25 +119,18 @@ export async function synthesizeFishAudio({
       contentType: 'audio/mpeg' // Fish Audio 返回 MP3
     };
   } catch (error) {
-    // 网络错误或取消
-    if (signal?.aborted) {
-      throw new ApiError(499, '语音合成请求已取消', 'VOICE_CANCELLED');
-    }
-
-    if (error.name === 'AbortError') {
-      throw new ApiError(499, '语音合成请求已取消', 'VOICE_CANCELLED');
-    }
-
-    if (error.code === 'ENOTFOUND' || error.code === 'ECONNREFUSED') {
-      throw new ApiError(502, 'Fish Audio 服务不可达', 'VOICE_UPSTREAM_UNAVAILABLE');
-    }
-
     // 重新抛出已知的 ApiError
     if (error instanceof ApiError) {
       throw error;
     }
 
-    // 未知错误
-    throw new ApiError(502, `Fish Audio 请求失败: ${error.message}`, 'VOICE_UPSTREAM_FAILED');
+    // 重新抛出 AbortError 和网络错误让 voiceOperation 处理
+    // voiceOperation 会根据错误代码添加适当的诊断信息
+    if (signal?.aborted || error.name === 'AbortError' || error.code) {
+      throw error;
+    }
+
+    // 其他未知错误 - 不要包含原始错误消息以防泄露敏感信息
+    throw new ApiError(502, 'Fish Audio 请求失败', 'VOICE_UPSTREAM_FAILED');
   }
 }
