@@ -7,11 +7,26 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="format-detection" content="telephone=no" />
     <meta name="theme-color" content="#0f172a" />
+    <meta name="description" content="会员管家 - 单店会员、储值和收银系统" />
     <title>会员管家</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💳</text></svg>">
+    <style>
+      /* 关键首屏 CSS - 减少首屏白屏时间 */
+      html{font-size:16px;text-size-adjust:100%;-webkit-text-size-adjust:100%}
+      body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:#e9eeee;color:#0f172a;-webkit-font-smoothing:antialiased}
+      #app{min-height:100vh}
+      .loading-screen{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#e9eeee;z-index:9999}
+      .loading-spinner{width:40px;height:40px;border:3px solid #167c6820;border-top-color:#167c68;border-radius:50%;animation:spin 1s linear infinite}
+      @keyframes spin{to{transform:rotate(360deg)}}
+    </style>
   </head>
   <body class="bg-slate-900 text-slate-800 antialiased select-none min-h-screen">
-    <div id="app"></div>
+    <!-- 加载屏幕 - 应用启动前显示 -->
+    <div id="app">
+      <div class="loading-screen">
+        <div class="loading-spinner"></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

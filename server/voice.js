@@ -2,6 +2,8 @@ import { ApiError } from './security.js';
 import { assertUnexposedCredential } from './exposed-credentials.js';
 import { assertVoiceUrl, assertVoiceWebSocketUrl, createVoiceFetch, readVoiceBody } from './voice-network.js';
 import { synthesizeXfyun } from './xfyun-voice.js';
+import { synthesizeFishAudio } from './fish-audio-voice.js';
+import { synthesizeHeyGen } from './heygen-voice.js';
 import { normalizeVoiceText } from '../src/voice-text.js';
 
 export const DEFAULT_VOICE_CONFIG = {
@@ -246,6 +248,32 @@ export async function synthesizeTTS({
       text: trimmedText, signal: controller.signal, socketFn
     }));
   } else if (provider === 'fish_audio') {
+    return voiceOperation(provider, '语音合成', VOICE_SYNTHESIS_TIMEOUT_MS.fish_audio, controller => synthesizeFishAudio({
+      apiUrl: apiUrl?.trim() || PROVIDER_DEFAULTS.fish_audio.apiUrl,
+      apiKey: cleanKey,
+      model: model?.trim() || PROVIDER_DEFAULTS.fish_audio.model,
+      voiceId: voiceId?.trim() || '', // Fish Audio 音色 ID 可选
+      text: trimmedText,
+      signal: controller.signal,
+      fetch: request
+    }));
+  } else if (provider === 'heygen') {
+    if (!voiceId || !voiceId.trim()) {
+      throw new ApiError(400, 'HeyGen 需要指定音色 ID');
+    }
+    return voiceOperation(provider, '语音合成', VOICE_SYNTHESIS_TIMEOUT_MS.heygen, controller => synthesizeHeyGen({
+      apiUrl: apiUrl?.trim() || PROVIDER_DEFAULTS.heygen.apiUrl,
+      apiKey: cleanKey,
+      model: model?.trim() || PROVIDER_DEFAULTS.heygen.model,
+      voiceId: voiceId.trim(),
+      text: trimmedText,
+      signal: controller.signal,
+      fetch: request
+    }));
+  } else {
+    throw new ApiError(400, `不支持的语音服务商: ${provider}`);
+  }
+}
     const endpoint = apiUrl?.trim() || PROVIDER_DEFAULTS.fish_audio.apiUrl;
     const targetModel = model?.trim() || PROVIDER_DEFAULTS.fish_audio.model;
     const targetRefId = voiceId?.trim();

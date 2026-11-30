@@ -10,6 +10,32 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --app-nav-height: 64px;
 }
+
+/* 触摸反馈优化 - 增强点击视觉反馈 */
+@media (hover: none) and (pointer: coarse) {
+  .btn-press:active {
+    transform: scale(0.97);
+    transition: transform 0.1s ease;
+  }
+}
+
+/* 滚动性能优化 */
+.overflow-y-auto, .overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+/* 图片/资源懒加载骨架屏 */
+.skeleton {
+  background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
+  background-size: 200% 100%;
+  animation: skeleton-loading 1.5s ease-in-out infinite;
+}
+
+@keyframes skeleton-loading {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
 html.native-system-insets { --safe-top: 0px; --safe-bottom: 0px; }
 #app, .app-shell { min-height: 100dvh; }
 .app-shell { overflow-x: clip; }
@@ -59,6 +85,8 @@ html.native-system-insets { --safe-top: 0px; --safe-bottom: 0px; }
 .app-shell .customers-page { display: flex; flex-direction: column; gap: 10px; }
 .app-shell .customers-page > * { margin-block: 0; }
 .app-shell .customer-row { min-height: 100px; gap: 10px; padding: 10px 12px; grid-template-columns: minmax(0, 1fr) auto; }
+/* 优化触摸区域 - 确保点击热区足够大 */
+.app-shell .customer-row button, .app-shell .customer-open { min-height: 44px; min-width: 44px; }
 .app-shell .customer-avatar { width: 34px; height: 34px; font-size: 16px; border-radius: 11px; }
 .app-shell .customer-identity strong { font-size: 17px; font-weight: 650; }
 .app-shell .customer-phone { font-size: 14px; font-variant-numeric: tabular-nums; }
@@ -237,6 +265,40 @@ html.native-system-insets { --safe-top: 0px; --safe-bottom: 0px; }
   .app-shell .header-inner { padding-block: 8px; }
   .app-shell .cashier-content { padding-top: 12px; }
 }
+/* 减少动画干扰 */
 @media (prefers-reduced-motion: reduce) {
-  .app-shell *, .app-shell *::before, .app-shell *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  .app-shell *, .app-shell *::before, .app-shell *::after { 
+    animation-duration: .01ms !important; 
+    animation-iteration-count: 1 !important; 
+    transition-duration: .01ms !important; 
+    scroll-behavior: auto !important; 
+  }
+}
+
+/* 暗色模式支持（可选） */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: light; /* 强制浅色，金融应用建议保持一致 */
+  }
+}
+
+/* 横屏小尺寸优化 */
+@media (orientation: landscape) and (max-height: 500px) {
+  .app-shell .cashier-content { padding-block: 8px; }
+  .app-shell .customer-row { min-height: 80px; padding-block: 8px; }
+  .app-shell .member-balance-panel { padding: 10px; }
+  .app-shell .member-balance-value { font-size: 24px; }
+}
+
+/* 超小屏幕优化（< 320px） */
+@media (max-width: 320px) {
+  .app-shell .header-search { font-size: 14px; }
+  .app-shell .customer-balance { font-size: 16px; }
+  .app-shell .member-balance-value { font-size: 22px; }
+}
+
+/* 超大屏幕限制最大宽度 */
+@media (min-width: 768px) {
+  .app-shell .cashier-content { max-width: 672px; }
+  .app-shell .customer-list { max-width: 100%; }
 }

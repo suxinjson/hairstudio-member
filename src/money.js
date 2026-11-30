@@ -1,3 +1,13 @@
+/**
+ * 金额转换为分（整数）
+ * @param {string|number} value - 金额（元），支持最多两位小数
+ * @param {string} label - 错误提示标签
+ * @returns {number} 金额（分）
+ * 
+ * 示例：
+ * moneyToCent('100.50') => 10050
+ * moneyToCent('0.01') => 1
+ */
 export function moneyToCent(value, label = '金额') {
   const text = String(value ?? '').trim();
   if (!/^\d+(?:\.\d{0,2})?$/.test(text)) {
