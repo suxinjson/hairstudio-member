@@ -45,7 +45,17 @@
         </button>
       </div>
 
-      <RelationalReports v-if="ledgerView === 'summary'" :workspace="workspace" initial-period="today" />
+      <!-- 经营概览 (新首页) -->
+      <FinancialOverview 
+        v-if="ledgerView === 'overview'" 
+        :workspace="workspace"
+        @view-ledger="ledgerView = 'transactions'"
+        @view-reports="ledgerView = 'reports'"
+        @view-member="openHistory"
+      />
+
+      <!-- 完整经营报表 -->
+      <RelationalReports v-else-if="ledgerView === 'reports'" :workspace="workspace" initial-period="today" />
 
       <!-- 财务流水明细 -->
       <RelationalLedger 
@@ -56,6 +66,7 @@
         :member-id="history.id"
         :member-name="history.name" 
         :search-query="searchQuery"
+        :copy-text="copyText"
         @all-members="history = {}" 
       />
 
@@ -193,6 +204,7 @@ import { computed, defineAsyncComponent, nextTick, reactive, ref, watch } from '
 import { UsersRound, ChartNoAxesCombined, Settings, Receipt, BarChart3, ChevronLeft } from 'lucide-vue-next';
 import RelationalMembers from './RelationalMembers.vue';
 import RelationalLedger from './RelationalLedger.vue';
+import FinancialOverview from './FinancialOverview.vue';
 const RelationalReports = defineAsyncComponent(() => import('./RelationalReports.vue'));
 const RelationalConfiguration = defineAsyncComponent(() => import('./RelationalConfiguration.vue'));
 import RelationalPending from './RelationalPending.vue';
@@ -224,7 +236,7 @@ const emit = defineEmits(['update:searchQuery', 'update:balanceFilter']);
 const active = ref('members');
 const history = ref({});
 const memberFilter = ref('all');
-const ledgerView = ref('summary');
+const ledgerView = ref('overview');
 const settingsSubTab = ref('overview');
 const visitedSettings = reactive(new Set());
 watch(settingsSubTab, page => { if (page !== 'overview') visitedSettings.add(page); }, { flush: 'sync' });
@@ -242,8 +254,9 @@ watch([showMembers, showLedger], () => {
 }, { immediate: true });
 
 const ledgerViews = computed(() => [
-  ...(props.feature('reports') ? [{ key: 'summary', label: '经营概览' }] : []),
-  ...(props.feature('cashier') ? [{ key: 'transactions', label: '财务流水' }] : [])
+  ...(props.feature('reports') ? [{ key: 'overview', label: '经营概览' }] : []),
+  ...(props.feature('cashier') ? [{ key: 'transactions', label: '财务流水' }] : []),
+  ...(props.feature('reports') ? [{ key: 'reports', label: '完整报表' }] : [])
 ]);
 watch(ledgerViews, views => {
   if (views.length && !views.some(view => view.key === ledgerView.value)) ledgerView.value = views[0].key;

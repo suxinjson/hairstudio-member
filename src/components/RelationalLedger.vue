@@ -54,80 +54,17 @@
       </div>
 
       <!-- 现代化流水卡片列表 -->
-      <ul v-else class="space-y-2 p-0 m-0 list-none">
-        <li
-          v-for="entry in page.rows.value"
-          :key="entry.id"
-          class="ledger-entry bg-white border border-slate-200/90 rounded-2xl p-3.5 shadow-xs transition-shadow hover:shadow-sm"
-          :class="{ 'ledger-entry-wide': displayAbsoluteCents(entry.deltaCents).length > 12 }"
-        >
-          <!-- 首行：徽章、会员姓名与变动金额 -->
-          <div class="ledger-entry-heading flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2 min-w-0">
-              <span
-                class="w-7 h-7 rounded-lg text-xs font-black flex items-center justify-center shrink-0"
-                :class="entry.type === 'recharge' ? 'bg-emerald-100 text-emerald-800' : entry.type === 'consume' ? 'bg-amber-100 text-amber-800' : 'bg-purple-100 text-purple-800'"
-              >
-                {{ labels[entry.type] || '记录' }}
-              </span>
-              <strong class="ledger-entry-name text-sm font-bold text-slate-900">
-                {{ entry.memberName || memberName || entry.memberId }}
-              </strong>
-            </div>
-
-            <!-- 金额变化 -->
-            <strong
-              class="ledger-movement text-base font-black shrink-0"
-              :class="entry.type === 'recharge' ? 'text-emerald-700' : entry.type === 'consume' ? 'text-rose-600' : 'text-purple-700'"
-            >
-              {{ BigInt(entry.deltaCents || 0) > 0n ? '+' : BigInt(entry.deltaCents || 0) < 0n ? '−' : '' }}¥{{ displayAbsoluteCents(entry.deltaCents) }}
-            </strong>
-          </div>
-
-          <!-- 次行：时间、变动后余额与状态 -->
-          <div class="ledger-entry-meta flex items-center justify-between text-xs text-slate-400 font-medium mt-1.5">
-            <time :datetime="entry.occurredAt">{{ timestamp(entry.confirmedAt || entry.occurredAt) }}</time>
-            <div class="flex items-center gap-2">
-              <span class="text-slate-500 font-semibold">变动后{{ BigInt(entry.balanceAfterCents || 0) < 0n ? '欠款' : '余额' }} ¥{{ displayAbsoluteCents(entry.balanceAfterCents) }}</span>
-              <span v-if="entry.reversed" class="text-rose-600 font-black">已冲正</span>
-              <span v-else-if="workspace.mode === 'cloud' && !entry.confirmedAt" class="text-amber-600 font-black">待确认</span>
-            </div>
-          </div>
-
-          <!-- 展开详细信息折叠框 -->
-          <details class="mt-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
-            <summary class="cursor-pointer font-bold text-emerald-800 hover:text-emerald-900 select-none py-0.5">
-              查看单号与明细 ›
-            </summary>
-            <div class="mt-2 space-y-1 bg-slate-50 p-2.5 rounded-xl border border-slate-100 text-[11px] font-medium text-slate-600">
-              <p class="m-0 break-all">流水单号：{{ entry.id }}</p>
-              <p v-if="entry.originalEntryId" class="m-0 break-all text-slate-500">原单号：{{ entry.originalEntryId }}</p>
-              <p v-if="entry.reversalEntryId" class="m-0 break-all text-rose-600">冲正单号：{{ entry.reversalEntryId }}</p>
-              <p v-if="entry.remark" class="m-0 font-bold text-slate-800">服务备注：{{ entry.remark }}</p>
-              <p v-for="(item, idx) in entry.items" :key="'it' + idx" class="m-0">
-                • {{ item.name }} × {{ item.quantity }} = ¥{{ displayCents(item.lineTotalCents) }}
-              </p>
-              <p v-for="(pay, idx) in entry.payments" :key="'pa' + idx" class="m-0">
-                • 支付方式：{{ pay.method }} ¥{{ displayCents(pay.amountCents) }}
-              </p>
-              <p v-if="entry.recharge" class="m-0 text-emerald-700 font-bold">
-                • 实收 ¥{{ displayCents(entry.recharge.actualPayCents) }}，赠送 ¥{{ displayCents(entry.recharge.giftCents) }}
-              </p>
-            </div>
-          <!-- 冲正撤销按钮 (仅店主且未冲正单) -->
-          <div v-if="owner && entry.type !== 'reversal' && !entry.reversed" class="flex justify-end mt-2">
-            <button
-              type="button"
-              class="px-2.5 py-1 text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg btn-press transition-colors"
-              :disabled="blocked"
-              aria-label="账务冲正"
-              @click="reverse(entry)"
-            >
-              账务冲正
-            </button>
-          </div>
-          </details>
-
+      <ul v-else class="space-y-2.5 p-0 m-0 list-none">
+        <li v-for="entry in page.rows.value" :key="entry.id">
+          <TransactionCard
+            :entry="entry"
+            :workspace="workspace"
+            :owner="owner"
+            :member-name="memberName"
+            :disabled="blocked"
+            :copy-text="copyText"
+            @reverse="reverse"
+          />
         </li>
       </ul>
 
@@ -153,13 +90,15 @@ import { useRelationalPage } from '../composables/useRelationalPage.js';
 import { useBusinessDay } from '../composables/useBusinessDay.js';
 import { displayAbsoluteCents, displayCents, businessDays, todayBusiness } from '../relational-presentation.js';
 import RelationalSale from './RelationalSale.vue';
+import TransactionCard from './TransactionCard.vue';
 
 const props = defineProps({
   workspace: Object,
   owner: Boolean,
   memberId: String,
   memberName: String,
-  searchQuery: { type: String, default: '' }
+  searchQuery: { type: String, default: '' },
+  copyText: Function
 });
 defineEmits(['all-members']);
 
