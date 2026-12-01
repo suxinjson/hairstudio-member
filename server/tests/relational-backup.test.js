@@ -94,6 +94,32 @@ test('historical actors are frozen references, excluded from staff; existing sam
   assert.deepEqual((await target.pool.query('SELECT * FROM users WHERE id=$1', [targetActor.id])).rows[0], before);
 });
 
+test('latest cloud backups preserve pending and terminal financial intentions, hashed tokens and audit links without reactivating old orders', async () => {
+  const ledger = original.relational, book = await ledger.getBook(sourceActor);
+  const member = backup.tables.member_profiles.find(row => !row.id.startsWith('opening-'));
+  const request = fields => ({ ...book, id: randomUUID(), type: 'consume', memberId: member.id, expectedAccountVersion: '0', amountCents: '100', ...fields });
+  const pending = request(), review = await ledger.executeCommand(sourceActor, pending); assert.equal(review.status, 'awaiting_confirmation');
+  const cancelled = request(); await ledger.decideCommand(sourceActor, { action: 'cancel', command: cancelled });
+  const rejected = request({ amountCents: '999999' }); assert.equal((await ledger.executeCommand(sourceActor, rejected)).status, 'rejected');
+  const linked = request({ type: 'recharge', actualPayCents: '1000', giftCents: '100' }); delete linked.amountCents;
+  const originalCredit = backup.tables.ledger_entries.find(row => row.kind === 'recharge').entry_id;
+  await ledger.decideCommand(sourceActor, { action: 'link', command: linked, entryId: originalCredit });
+  backup = await ledger.exportBackup(sourceActor);
+  assert.equal(JSON.stringify(backup).includes(review.confirmationToken), false);
+  assert.equal(backup.tables.financial_intents.find(row => row.command_id === pending.id).token_hash.length, 64);
+  const altered = clone(backup); altered.tables.financial_intents.find(row => row.command_id === pending.id).command = JSON.stringify({ ...pending, amountCents: '200' });
+  assert.throws(() => validatePostgresBackup(signed(altered), book.storeId), { code: 'BACKUP_INVALID' });
+  const missing = clone(backup); missing.tables.financial_intents = missing.tables.financial_intents.filter(row => row.status !== 'committed');
+  assert.throws(() => validatePostgresBackup(signed(missing), book.storeId), { code: 'BACKUP_INVALID' });
+  const result = await destination.relational.restoreBackup(targetActor, await restoreRequest());
+  assert.notEqual(result.ledgerEpoch, book.ledgerEpoch);
+  assert.deepEqual((await destination.relational.exportBackup(targetActor)).tables.financial_intents, backup.tables.financial_intents);
+  await assert.rejects(destination.relational.executeCommand(targetActor, pending), { code: 'LEDGER_EPOCH_MISMATCH' });
+  assert.equal((await destination.relational.getMember(targetActor, member.id)).balanceCents, '1100');
+  const lines = []; await destination.relational.exportArchive(targetActor, { write: line => lines.push(line) });
+  assert.ok(lines.length > 0);
+});
+
 test('backup rejects damaged or recomputed inconsistent funds, tasks, identities, timestamps, sync watermarks and secret columns', async () => {
   const altered = clone(backup); altered.tables.member_accounts[0].balance_cents = '99'; assert.throws(() => validatePostgresBackup(altered, sourceActor.store_id), { code: 'BACKUP_INVALID' });
   const mutations = [
@@ -231,7 +257,7 @@ test('HTTP cloud backup requires current owner/licence/device and separate recov
 });
 
 async function archiveFrom(tables = backup.tables, extra = {}) {
-  const lines = [], header = { kind: 'header', format: 'member-relational-stream', formatVersion: 1, engine: 'postgres', schemaVersion: 2, storeId: backup.storeId, ledgerEpoch: backup.ledgerEpoch, exportedAt: backup.exportedAt, ...extra };
+  const lines = [], header = { kind: 'header', format: 'member-relational-stream', formatVersion: 1, engine: 'postgres', schemaVersion: 3, storeId: backup.storeId, ledgerEpoch: backup.ledgerEpoch, exportedAt: backup.exportedAt, ...extra };
   const result = await writeRelationalArchive({ header, tables: PG_BACKUP_TABLES, hash: digest, validateRow() {}, write: async line => lines.push(line), readTable: async function* (table) { for (let at = 0; at < tables[table].length; at += 200) yield tables[table].slice(at, at + 200); } });
   return { ...result, text: lines.join('') };
 }
@@ -245,7 +271,10 @@ const streamRequest = (preview, archive) => ({ id: preview.taskId, ledgerEpoch: 
 test('PG streaming archive validates numeric account versions across file and account pages', async () => {
   const ledger = original.relational, book = await ledger.getBook(sourceActor), memberId = 'opening-debt';
   for (let version = 0; version < 205; version++) {
-    await ledger.executeCommand(sourceActor, { ...book, id: randomUUID(), type: 'recharge', memberId, expectedAccountVersion: String(version), actualPayCents: '7' });
+    const command = { ...book, id: randomUUID(), type: 'recharge', memberId, expectedAccountVersion: String(version), actualPayCents: '7' };
+    const result = await ledger.executeCommand(sourceActor, command);
+    if (result.status === 'awaiting_confirmation') await ledger.decideCommand(sourceActor, { action: 'confirm', command,
+      reviewVersion: result.reviewVersion, confirmationToken: result.confirmationToken });
   }
   const lines = [], exported = await ledger.exportArchive(sourceActor, { ...book, write: async line => lines.push(line) });
   const archive = { ...exported, text: lines.join('') }, preview = await previewStream(archive);
@@ -315,7 +344,7 @@ test('PG streaming requires an exact receipt and audit match for each entry even
   const receipt = wrongReceipt.ledger_command_receipts.pop(), commandId = 'zz-orphan-command-2026';
   const result = JSON.parse(receipt.result);
   wrongReceipt.ledger_command_receipts.push({ ...receipt, command_id: commandId, result: JSON.stringify({ ...result, commandId, entryId: commandId }) });
-  await assert.rejects(previewStream(await archiveFrom(wrongReceipt)), /缺少资金原单回执/);
+  await assert.rejects(previewStream(await archiveFrom(wrongReceipt)), /资金意图与资金回执不一致|缺少资金原单回执/);
 
   const auditMismatch = clone(backup.tables);
   const recharge = auditMismatch.audit_events.find(row => row.event === 'ledger_recharge');

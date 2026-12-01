@@ -22,6 +22,7 @@ import { prepareRecoveryTarget } from '../prepare-recovery-target.js';
 import { createLedgerExportWorker } from '../relational-export-worker.js';
 import { LEDGER_SHEET } from '../../src/relational-export-sheet.js';
 import { LICENSE_FEATURES } from '../../src/license-policy.js';
+import { confirmedCommand } from './helpers/confirmed-command.js';
 
 // Deliberately excluded from default *.test.js discovery. The --postgres runner
 // requires an explicit disposable database and cannot substitute serialized WASM.
@@ -109,7 +110,7 @@ test('real PostgreSQL arbitrates phone reuse racing the reversal of an archived 
   await ledger.archiveMember(identity, a.id, task());
   const results = await Promise.allSettled([
     ledger.createMember(identity, { name: '新会员', phone: '01234' }, task()),
-    ledger.executeCommand(identity, { ...book, id: randomUUID(), type: 'reverse', memberId: a.id, originalEntryId: spend.entryId, expectedAccountVersion: '2' })
+    confirmedCommand(ledger, identity, { ...book, id: randomUUID(), type: 'reverse', memberId: a.id, originalEntryId: spend.entryId, expectedAccountVersion: '2' })
   ]);
   assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
   assert.equal(results.find(result => result.status === 'rejected').reason.code, 'MEMBER_PHONE_IN_USE');
@@ -203,14 +204,15 @@ test('same command ID across different accounts and payloads has one immutable c
   assert.equal(Number((await pool.query('SELECT count(*) AS n FROM ledger_command_receipts')).rows[0].n), 1);
 });
 
-test('real PostgreSQL 10/50/100 waves separate successful independent accounts from hotspot version conflicts', async t => {
+test('real PostgreSQL 10/50/100 waves commit independent confirmed intents and serialize hotspot reviews', async t => {
   const scope = { storeId: identity.store_id, ledgerEpoch: identity.ledgerEpoch }, accounts = [];
   for (let i = 0; i < 100; i++) accounts.push(await ledger.createMember(identity, { name: '合成并发 ' + i }, { ...scope, id: randomUUID() }));
   const versions = accounts.map(() => 0);
   let hotspotVersion = 0, total = 0;
   for (const width of [10, 50, 100]) {
     const start = performance.now();
-    const independent = await Promise.allSettled(accounts.slice(0, width).map((member, i) => charge(member, { expectedAccountVersion: String(versions[i]) })));
+    const independent = await Promise.allSettled(accounts.slice(0, width).map((member, i) => confirmedCommand(ledger, identity, {
+      ...scope, id: randomUUID(), memberId: member.id, type: 'recharge', actualPayCents: '1', expectedAccountVersion: String(versions[i]) })));
     const independentMs = performance.now() - start;
     const results = independent.map((result, i) => {
       assert.equal(result.status, 'fulfilled', result.reason?.message);
@@ -220,15 +222,17 @@ test('real PostgreSQL 10/50/100 waves separate successful independent accounts f
     });
     assert.equal(new Set(results).size, width);
     const hotStart = performance.now();
-    const hot = await Promise.allSettled(Array.from({ length: width }, () => charge(a, { expectedAccountVersion: String(hotspotVersion) })));
-    const hotspotsMs = performance.now() - hotStart, accepted = hot.filter(result => result.status === 'fulfilled');
-    const rejected = hot.filter(result => result.status === 'rejected');
-    assert.equal(accepted.length, 1); assert.equal(rejected.length, width - 1);
-    assert.ok(rejected.every(result => result.reason.code === 'ACCOUNT_VERSION_CHANGED'));
-    assert.equal(accepted[0].value.balanceAfterCents, String(++hotspotVersion));
+    const hot = await Promise.all(Array.from({ length: width }, () => charge(a, { expectedAccountVersion: String(hotspotVersion) })));
+    let accepted = hot.find(result => result.entryId);
+    const reviews = hot.filter(result => result.status === 'awaiting_confirmation');
+    if (!accepted) { const review = reviews.shift(); accepted = await ledger.decideCommand(identity, { action: 'confirm', command: review.command,
+      reviewVersion: review.reviewVersion, confirmationToken: review.confirmationToken }); }
+    const hotspotsMs = performance.now() - hotStart;
+    assert.equal(reviews.length, width - 1);
+    assert.equal(accepted.balanceAfterCents, String(++hotspotVersion));
     total += width + 1;
     t.diagnostic(JSON.stringify({ width, independentAccepted: width, independentMs: Math.round(independentMs),
-      hotspotAccepted: 1, hotspotVersionConflicts: rejected.length, hotspotMs: Math.round(hotspotsMs), poolConnections: pool.totalCount }));
+      hotspotAccepted: 1, hotspotAwaitingConfirmation: reviews.length, hotspotMs: Math.round(hotspotsMs), poolConnections: pool.totalCount }));
   }
   const { rows: [saved] } = await pool.query("SELECT (SELECT count(*) FROM ledger_entries WHERE store_id=$1) AS entries,(SELECT count(*) FROM ledger_command_receipts WHERE store_id=$1) AS receipts,(SELECT count(*) FROM audit_events WHERE store_id=$1 AND event='ledger_recharge') AS audits,(SELECT sum(balance_cents) FROM member_accounts WHERE store_id=$1) AS balance", [scope.storeId]);
   assert.deepEqual(Object.values(saved).map(String), Array(4).fill(String(total)));
@@ -240,13 +244,13 @@ test('50 concurrent reversals link the original once, including an original retr
     type: 'reverse', originalEntryId: original.entryId };
   const requests = Array.from({ length: 50 }, () => ({ ...base, id: randomUUID() }));
   const outcomes = await Promise.allSettled(requests.map(request => ledger.executeCommand(identity, request)));
-  const winners = outcomes.flatMap((result, i) => result.status === 'fulfilled' ? [{ index: i, receipt: result.value }] : []);
+  const winners = outcomes.flatMap((result, i) => result.status === 'fulfilled' && result.value.entryId ? [{ index: i, receipt: result.value }] : []);
   assert.equal(winners.length, 1);
-  assert.ok(outcomes.every(result => result.status === 'fulfilled' || result.reason.code === 'ACCOUNT_VERSION_CHANGED'));
+  assert.ok(outcomes.every(result => result.status === 'fulfilled' && (result.value.entryId || result.value.failure?.code === 'ALREADY_REVERSED')));
   const [{ index, receipt }] = winners;
   assert.equal(receipt.balanceAfterCents, '0');
   assert.deepEqual(await ledger.executeCommand(identity, requests[index]), receipt);
-  await assert.rejects(ledger.executeCommand(identity, { ...base, id: randomUUID(), expectedAccountVersion: '2' }), { code: 'ALREADY_REVERSED' });
+  assert.equal((await ledger.executeCommand(identity, { ...base, id: randomUUID(), expectedAccountVersion: '2' })).failure.code, 'ALREADY_REVERSED');
   const page = await ledger.listLedger(identity, { memberId: a.id });
   assert.deepEqual(page.items.map(entry => [entry.id, entry.deltaCents, entry.originalEntryId, entry.reversalEntryId]),
     [[receipt.entryId, '-42', original.entryId, null], [original.entryId, '42', null, receipt.entryId]]);
@@ -275,9 +279,9 @@ test('20 concurrent stores can commit the same command ID without cross-tenant r
 
 test('100 real HTTP sockets closed after PostgreSQL commits recover the original receipt without a repeat effect', async () => {
   const sockets = new Map(), lost = new Map();
-  const apiService = { ...service, relational: { ...ledger, async executeCommand(actor, command) {
-    const committed = await ledger.executeCommand(actor, command), socket = sockets.get(command.id);
-    if (socket) { lost.set(command.id, committed); sockets.delete(command.id); socket.destroy(); }
+  const apiService = { ...service, relational: { ...ledger, async decideCommand(actor, input) {
+    const committed = await ledger.decideCommand(actor, input), socket = sockets.get(input.command.id);
+    if (socket && committed.entryId) { lost.set(input.command.id, committed); sockets.delete(input.command.id); socket.destroy(); }
     return committed;
   } } };
   const server = createApi({ service: apiService, pool, rateLimits: false });
@@ -286,12 +290,17 @@ test('100 real HTTP sockets closed after PostgreSQL commits recover the original
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
-    const route = 'http://127.0.0.1:' + server.address().port + '/api/v2/commands', scope = { storeId: identity.store_id, ledgerEpoch: identity.ledgerEpoch };
+    const base = 'http://127.0.0.1:' + server.address().port, route = base + '/api/v2/commands', scope = { storeId: identity.store_id, ledgerEpoch: identity.ledgerEpoch };
     const headers = { authorization: 'Bearer ' + accessToken, 'content-type': 'application/json' };
     for (let i = 0; i < 100; i++) {
       const id = randomUUID(), payload = { ...scope, id, type: 'recharge', memberId: a.id, expectedAccountVersion: String(i), actualPayCents: '1' };
       const post = { method: 'POST', body: JSON.stringify(payload) };
-      await assert.rejects(fetch(route, { ...post, headers: { ...headers, 'x-fixture-drop-reply': id }, signal: AbortSignal.timeout(5000) }), TypeError);
+      const intentRoute = base + '/api/v2/command-intents/' + id;
+      const preview = await fetch(intentRoute + '/review', { method: 'POST', headers, body: JSON.stringify({ command: payload }), signal: AbortSignal.timeout(5000) });
+      assert.equal(preview.status, 200); const review = await preview.json(); assert.equal(review.status, 'awaiting_confirmation');
+      const confirmation = { command: payload, reviewVersion: review.reviewVersion, confirmationToken: review.confirmationToken };
+      await assert.rejects(fetch(intentRoute + '/confirm', { method: 'POST', body: JSON.stringify(confirmation),
+        headers: { ...headers, 'x-fixture-drop-reply': id }, signal: AbortSignal.timeout(5000) }), TypeError);
       assert.ok(lost.has(id), 'Network response must be lost after commit');
       const read = await fetch(route + '/' + id + '?ledgerEpoch=' + scope.ledgerEpoch, { headers, signal: AbortSignal.timeout(5000) });
       assert.equal(read.status, 200); assert.deepEqual(await read.json(), lost.get(id));
@@ -365,7 +374,7 @@ test('reviewed same-store bootstrap restores all 91 synthetic openings and new b
   const { rows: [oldActor] } = await target.pool.query('SELECT historical_only,active FROM users WHERE id=$1', [sourceActor.id]);
   assert.deepEqual(oldActor, { historical_only: true, active: false });
   await assert.rejects(dest.executeCommand(targetActor, sample), { code: 'LEDGER_EPOCH_MISMATCH' });
-  const followup = await dest.executeCommand(targetActor, { ...sample, id: randomUUID(), ledgerEpoch: restored.ledgerEpoch, expectedAccountVersion: '3', actualPayCents: '1', giftCents: '0' });
+  const followup = await confirmedCommand(dest, targetActor, { ...sample, id: randomUUID(), ledgerEpoch: restored.ledgerEpoch, expectedAccountVersion: '3', actualPayCents: '1', giftCents: '0' });
   assert.equal(followup.balanceAfterCents, String(BigInt(credit.balanceAfterCents) + 1n));
   // A receipt retry takes no input body. Use an empty async byte source so
   // a duplicate cannot reopen the file or overwrite new business.
@@ -423,7 +432,7 @@ test('real PostgreSQL streaming snapshot permits a concurrent financial commit a
   } });
   assert.equal(completed.balanceAfterCents, '1'); assert.equal(exported.entryCount, 0);
   const accounts = [], archive = await readRelationalArchive({ chunks: (async function* () { for (const line of lines) yield Buffer.from(line); })(),
-    tables: PG_BACKUP_TABLES, engine: 'postgres', schemaVersion: 2, storeId: identity.store_id, hash: digest, validateRow: validatePostgresRow,
+    tables: PG_BACKUP_TABLES, engine: 'postgres', schemaVersion: 3, storeId: identity.store_id, hash: digest, validateRow: validatePostgresRow,
     onRows: async (table, rows) => { if (table === 'member_accounts') accounts.push(...rows); } });
   assert.equal(archive.rowCounts.ledger_entries, 0); assert.equal(accounts.find(row => row.member_id === a.id).balance_cents, '0');
   assert.equal((await ledger.getMember(identity, a.id)).balanceCents, '1');

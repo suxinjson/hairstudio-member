@@ -81,6 +81,7 @@ beforeEach(async () => {
   localStorage.removeItem(sessionKey);
   api.restoreSession();
   for (const key of Object.keys(localStorage)) if (key.startsWith('hairstudio_v2_pending:')) localStorage.removeItem(key);
+  for (const key of Object.keys(localStorage)) if (key.startsWith('hairstudio_financial:')) localStorage.removeItem(key);
   for (const key of Object.keys(localStorage)) if (key.startsWith('hairstudio_v2_opening:')) localStorage.removeItem(key);
   await database.pool.query('TRUNCATE stores,login_limits RESTART IDENTITY CASCADE');
   storeA = await seed('ui-owner-a', '甲店合成会员');
@@ -192,23 +193,23 @@ test('a posted recharge with a lost response keeps the original number across re
     assert.equal(confirmation.disabled, true);
     assert.equal(has('已确认原单'), false);
   } finally { release(); }
-  await waitFor(() => has('有一笔操作待确认') && has('故意丢弃'));
+  await waitFor(() => has('故意丢弃'));
   const sent = requests.filter(({ path, method }) => path === '/api/v2/commands' && method === 'POST');
   assert.equal(sent.length, 1);
   const original = JSON.parse(sent[0].body);
   assert.equal(original.actualPayCents, '101');
   assert.equal(original.giftCents, '10');
-  assert.ok(has(original.id));
-  await ui.mount(Cashier); await waitFor(() => has(original.id));
-  assert.equal(ui.button('新增会员').disabled, true);
-  ui.button('按原号核对').click(); await waitFor(() => has('已取回原回执'));
-  assert.equal(has('有一笔操作待确认'), false);
+  await ui.mount(Cashier); await waitFor(() => has(storeA.name));
+  assert.equal(ui.button('新增会员').disabled, false);
+  document.querySelector('button[aria-label^="提醒中心"]').click(); await waitFor(() => has(original.id));
+  ui.button('查询这笔结果').click(); await waitFor(() => has('这笔已经完成'));
+  ui.button('知道了').click(); await waitFor(() => !has(original.id));
   assert.equal(requests.filter(({ path, method }) => path === '/api/v2/commands' && method === 'POST').length, 1);
   assert.equal((await snapshot()).member.balanceCents, '1345');
   assert.deepEqual((await snapshot()).entries.map(row => row.id), [original.id]);
 });
 
-test('a profile change as the reviewed recharge arrives rejects the old confirmation before any write', async () => {
+test('a profile change as the recharge arrives requires a fresh explicit review of the original order before any write', async () => {
   await api.login(storeA.username, password);
   const book = await service.relational.getBook(storeA.actor);
   await ui.mount(Cashier); await waitFor(() => has(storeA.name));
@@ -221,21 +222,44 @@ test('a profile change as the reviewed recharge arrives rejects the old confirma
     return direct(path, options);
   };
   (await reviewRecharge('1.01')).click();
-  await waitFor(() => has('资料或余额已变化') && has('手机尾号 1234') && has('新档案提示'));
+  await waitFor(() => has('请核对本次收款与充值') && has('手机尾号 1234') && has('核对后的合成姓名'));
   assert.equal((await snapshot()).entries.length, 0);
   assert.equal((await snapshot()).member.balanceCents, '1234');
-  assert.ok(has('原操作已拒绝'));
-  assert.ok(has('原请求没有入账'));
-  assert.equal(ui.button('核对金额').disabled, true);
-  ui.button('确认结束').click(); await waitFor(() => !ui.button('核对金额').disabled);
-  const review = ui.button('核对金额');
-  assert.equal(review.form.querySelector('input[inputmode=decimal]').value, '1.01');
-  review.click(); await ui.nextTick();
-  ui.button('确认充值').click(); await waitFor(() => has('已确认原单'));
+  assert.ok(has('本次尚未充值入账'));
+  ui.button('已核实另一笔收款，继续充值').click(); await waitFor(() => has('已查到这笔完成'));
   assert.equal((await snapshot()).member.balanceCents, '1345');
   const posts = requests.filter(({ path }) => path === '/api/v2/commands').map(({ body }) => JSON.parse(body));
-  assert.deepEqual(posts.map(row => row.expectedProfileVersion), ['0', '1']);
-  assert.notEqual(posts[0].id, posts[1].id);
+  assert.deepEqual(posts.map(row => row.expectedProfileVersion), ['0']);
+  const confirmation = requests.find(row => row.path.endsWith('/confirm') && row.path.includes('/command-intents/'));
+  assert.equal(JSON.parse(confirmation.body).command.id, posts[0].id);
+});
+
+test('a recent recharge from another device opens a persistent review; Escape preserves it and double-confirm posts once', async () => {
+  const ledger = service.relational, book = await ledger.getBook(storeA.actor);
+  await ledger.executeCommand(storeA.actor, { ...book, id: randomUUID(), type: 'recharge', memberId: 'ui-member', expectedAccountVersion: '0', actualPayCents: '500' });
+  await api.login(storeA.username, password); await ui.mount(Cashier); await waitFor(() => has(storeA.name));
+  (await reviewRecharge('1.01')).click();
+  await waitFor(() => document.querySelector('.financial-dialog'));
+  assert.ok(has('近三分钟已有 1 笔同类操作')); assert.ok(has('本次尚未充值入账'));
+  assert.equal((await snapshot()).member.balanceCents, '1734');
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await waitFor(() => !document.querySelector('.financial-dialog'));
+  document.querySelector('button[aria-label^="提醒中心"]').click(); await waitFor(() => has('资金原单核对'));
+  ui.button('核对后继续').click(); await waitFor(() => document.querySelector('.financial-dialog'));
+  const confirm = ui.button('已核实另一笔收款，继续充值'); confirm.click(); confirm.click();
+  await waitFor(() => has('已查到这笔完成'));
+  assert.equal((await snapshot()).member.balanceCents, '1845'); assert.equal((await snapshot()).entries.length, 2);
+  assert.equal(requests.filter(row => row.path.includes('/command-intents/') && row.path.endsWith('/confirm')).length, 1);
+});
+
+test('switching menus preserves bounded member results instead of reloading the page', async () => {
+  await api.login(storeA.username, password); await ui.mount(Cashier); await waitFor(() => has(storeA.name));
+  const reads = () => requests.filter(row => row.path.startsWith('/api/v2/members?')).length;
+  const initial = reads(); assert.ok(initial > 0);
+  ui.button('财务流水').click(); await ui.nextTick();
+  ui.button('账号与设置').click(); await ui.nextTick();
+  ui.button('会员收银').click(); await ui.nextTick();
+  assert.equal(reads(), initial); assert.ok(has(storeA.name));
 });
 
 test('blank-phone registration preserves input and makes the operator review renewed same-name details', async () => {

@@ -75,7 +75,7 @@ export function createArchiveService({ withAuthorized, audit }) {
         }
         requireLedgerEpoch(request.ledgerEpoch, user.ledger_epoch); await emptyTarget(client, user.store_id);
         const actorHash = createHash('sha256'); let actorCount = 0, missing = 0, lastActor, previousTable;
-        const archive = await readRelationalArchive({ chunks: life.chunks(chunks), tables: PG_BACKUP_TABLES, engine: 'postgres', schemaVersion: 2, storeId: user.store_id, hash: digest, validateRow: validatePostgresRow, checkpoint,
+        const archive = await readRelationalArchive({ chunks: life.chunks(chunks), tables: PG_BACKUP_TABLES, engine: 'postgres', schemaVersion: 3, storeId: user.store_id, hash: digest, validateRow: validatePostgresRow, checkpoint,
           onHeader: async header => { if (!preview) ensure(header.ledgerEpoch === request.sourceEpoch, '来源代际与原预览不符'); },
           onRows: async (table, rows) => {
             await checkpoint();
@@ -126,7 +126,7 @@ export function createArchiveService({ withAuthorized, audit }) {
           requireFeature(user.entitlements, 'backup'); const checkpoint = checkpoints(client, user, life); await checkpoint();
           const reader = postgresArchiveReader({ client, storeId: user.store_id, checkpoint });
           const summary = await validatePostgresArchiveDatabase({ client, storeId: user.store_id, hash: digest, checkpoint });
-          const header = archiveHeader({ kind: 'header', format: 'member-relational-stream', formatVersion: 1, engine: 'postgres', schemaVersion: 2, storeId: user.store_id, ledgerEpoch: user.ledger_epoch, exportedAt: new Date().toISOString() }, { engine: 'postgres', schemaVersion: 2, storeId: user.store_id });
+          const header = archiveHeader({ kind: 'header', format: 'member-relational-stream', formatVersion: 1, engine: 'postgres', schemaVersion: 3, storeId: user.store_id, ledgerEpoch: user.ledger_epoch, exportedAt: new Date().toISOString() }, { engine: 'postgres', schemaVersion: 3, storeId: user.store_id });
           const result = await writeRelationalArchive({ header, tables: PG_BACKUP_TABLES, readTable: table => reader.scan(table), write: line => life.wait(() => write(line)), hash: digest, validateRow: validatePostgresRow, checkpoint });
           await checkpoint(); return { ...result, memberCount: summary.memberCount, entryCount: summary.entryCount, ledgerEpoch: user.ledger_epoch, storeId: user.store_id };
         }, { consistentRead: true });

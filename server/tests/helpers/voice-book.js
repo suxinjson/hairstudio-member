@@ -14,7 +14,10 @@ export async function seedVoiceBook(service, identity, members, services = [], g
   return {
     async command(memberId, type, fields) {
       const { accountVersion } = await ledger.getMember(identity, memberId, scope);
-      return ledger.executeCommand(identity, { ...scope, id: randomUUID(), memberId, type, expectedAccountVersion: accountVersion, ...fields });
+      const command = { ...scope, id: randomUUID(), memberId, type, expectedAccountVersion: accountVersion, ...fields };
+      const result = await ledger.executeCommand(identity, command);
+      return result.status === 'awaiting_confirmation' ? ledger.decideCommand(identity, { command, action: 'confirm',
+        reviewVersion: result.reviewVersion, confirmationToken: result.confirmationToken }) : result;
     },
     async snapshot() { return voiceSnapshot(service, identity); }
   };

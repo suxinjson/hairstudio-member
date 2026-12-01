@@ -7,6 +7,16 @@ export const NOTICE_TYPES = [
 ];
 export const noticeTypeLabel = type => NOTICE_TYPES.find(item => item.value === type)?.label || '通知';
 
+export function financialNotices(rows = []) {
+  if (!rows.length) return [];
+  const unresolved = rows.filter(row => !['committed', 'cancelled', 'expired', 'rejected'].includes(row.response?.status)).length;
+  return [{ id: 'system:financial', source: 'system', type: unresolved ? 'warning' : 'notice',
+    title: unresolved ? unresolved + ' 笔资金原单待核对' : '资金原单已有核对结果',
+    body: '按原单查询、确认或取消。结果未知时请先核对，避免重新发起。',
+    version: rows.map(row => row.id + ':' + (row.response?.stateVersion ?? row.observation)).join(','),
+    action: 'financial', actionLabel: '处理资金原单', buttonLabel: '', allowDelete: false, showInHeader: true, required: true }];
+}
+
 // A debt can clear and recur between snapshots with the same member and amount.
 // Financial history distinguishes these incidents without reacting to edits.
 export function debtNoticeVersion(members, ledgers = []) {

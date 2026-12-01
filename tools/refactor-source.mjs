@@ -12,7 +12,7 @@ export async function refactorSources(root) {
     }
     return files;
   }
-  const files = [...new Set([...(await scan('src')), ...(await scan('admin/src')), ...(await scan('server')), ...(await scan('tests')), ...(await scan('tools')), ...(await scan('scripts')), ...(await scan('android/app/src')), ...(await scan('deploy')),
+  const files = [...new Set([...(await scan('src')), ...(await scan('admin/src')), ...(await scan('server')), ...(await scan('tests')), ...(await scan('tools')), ...(await scan('acceptance')), ...(await scan('scripts')), ...(await scan('android/app/src')), ...(await scan('deploy')),
     '.env.example', '.dockerignore', 'Dockerfile', 'package.json', 'package-lock.json', 'compose.yaml', '.github/workflows/build-apk.yml', 'capacitor.config.json',
     'index.html', 'vite.config.js', 'admin/index.html', 'admin/platform.html', 'admin/package.json', 'admin/vite.config.js', 'deploy/Caddyfile', 'deploy/Caddyfile.ip',
     'android/app/build.gradle', 'android/app/capacitor.build.gradle', 'android/app/proguard-rules.pro', 'android/build.gradle', 'android/capacitor.settings.gradle',

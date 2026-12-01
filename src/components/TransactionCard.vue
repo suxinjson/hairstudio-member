@@ -38,7 +38,7 @@
     
     <!-- 展开详情面板 -->
     <Transition name="expand">
-      <div v-if="isExpanded" class="card-detail">
+      <div v-if="isExpanded" class="card-detail" @click.stop>
         <!-- 交易详情 -->
         <div class="detail-section">
           <h5 class="detail-title">交易详情</h5>
@@ -91,23 +91,23 @@
         </div>
         
         <!-- 技术信息 (折叠) -->
-        <details class="tech-info">
+        <details class="tech-info" @click.stop>
           <summary>技术信息</summary>
           <dl class="tech-list">
-            <div><dt>流水单号</dt><dd class="mono">{{ entry.id }}</dd></div>
+            <div><dt>流水单号</dt><dd class="mono selectable">{{ entry.id }}</dd></div>
             <div v-if="entry.originalEntryId">
               <dt>原单号</dt>
-              <dd class="mono">{{ entry.originalEntryId }}</dd>
+              <dd class="mono selectable">{{ entry.originalEntryId }}</dd>
             </div>
             <div v-if="entry.reversalEntryId">
               <dt>冲正单号</dt>
-              <dd class="mono">{{ entry.reversalEntryId }}</dd>
+              <dd class="mono selectable">{{ entry.reversalEntryId }}</dd>
             </div>
           </dl>
         </details>
         
         <!-- 操作按钮区 -->
-        <div class="card-actions">
+        <div v-if="canReverse" class="card-actions">
           <button 
             v-if="canReverse" 
             type="button"
@@ -116,13 +116,6 @@
             @click.stop="$emit('reverse', entry)"
           >
             账务冲正
-          </button>
-          <button 
-            type="button"
-            class="btn-copy" 
-            @click.stop="handleCopy"
-          >
-            复制单号
           </button>
         </div>
       </div>
@@ -581,6 +574,12 @@ defineExpose({ isExpanded });
 .tech-list dd.mono {
   font-family: 'SF Mono', 'Monaco', 'Consolas', monospace;
   font-size: 0.625rem;
+}
+
+.selectable {
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
 }
 
 /* 操作按钮 */

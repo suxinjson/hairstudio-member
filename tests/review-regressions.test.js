@@ -524,11 +524,11 @@ test('the daily overview follows a new business day on foreground and preserves 
   };
   installNativeFixture();
   await ui.mount(NativeCashier); await until(() => shown(member().name));
-  ui.button('财务流水').click(); await ui.nextTick(); ui.button('经营概览').click();
-  await until(() => calls.length === 1);
+  ui.button('财务流水').click(); await ui.nextTick(); ui.button('完整报表').click();
+  await until(() => calls.some(input => input.from === '2026-11-24T16:00:00.000Z' && input.to === '2026-11-25T16:00:00.000Z'));
   now += 86400000; window.dispatchEvent(new window.Event('focus'));
-  await until(() => calls.length >= 2);
-  assert.equal(calls.at(-1).from, '2026-11-25T16:00:00.000Z');
-  assert.equal(calls.at(-1).to, '2026-11-26T16:00:00.000Z');
+  await until(() => calls.some(input => input.from === '2026-11-25T16:00:00.000Z' && input.to === '2026-11-26T16:00:00.000Z'));
+  const refreshedDay = calls.find(input => input.from === '2026-11-25T16:00:00.000Z' && input.to === '2026-11-26T16:00:00.000Z');
+  assert.deepEqual([refreshedDay.from, refreshedDay.to], ['2026-11-25T16:00:00.000Z', '2026-11-26T16:00:00.000Z']);
   await until(() => shown('今日 2026-11-26'));
 });

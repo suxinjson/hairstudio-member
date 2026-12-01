@@ -65,16 +65,26 @@
           <strong class="customer-balance" :class="{ 'balance-debt': BigInt(member.balanceCents) < 0n }">
             {{ BigInt(member.balanceCents) < 0n ? '欠款 ' : '' }}¥{{ displayAbsoluteCents(member.balanceCents) }}
           </strong>
-          <button
-            type="button"
-            class="customer-consume cursor-pointer"
-            v-if="canCashier && !member.archivedAt"
-            :disabled="blocked"
-            :aria-label="`为${member.name}扣款`"
-            @click.stop="quickSale(member, 'consume')"
-          >
-            扣款
-          </button>
+          <div v-if="canCashier && !member.archivedAt" class="customer-quick-actions">
+            <button
+              type="button"
+              class="customer-recharge"
+              :disabled="blocked"
+              :aria-label="`为${member.name}充值`"
+              @click.stop="quickSale(member, 'recharge')"
+            >
+              充值
+            </button>
+            <button
+              type="button"
+              class="customer-consume"
+              :disabled="blocked"
+              :aria-label="`为${member.name}扣款`"
+              @click.stop="quickSale(member, 'consume')"
+            >
+              扣款
+            </button>
+          </div>
         </div>
       </article>
     </div>
@@ -99,12 +109,23 @@
             <h2 id="member-detail-title">{{ detail.name }} <small v-if="detail.archivedAt">已归档</small></h2>
             <span class="selectable">{{ formatPhone(detail.phone) || '未留手机号' }}</span>
           </div>
-          <details class="member-more"><summary aria-label="更多会员操作">更多</summary><div>
-            <button type="button" @click="copyField(detail.name, '姓名')">复制姓名</button>
-            <button v-if="detail.phone" type="button" @click="copyField(detail.phone, '手机号')">复制手机号</button>
-            <button v-if="canEdit && !detail.archivedAt" type="button" aria-label="修改档案" :disabled="blocked" @click="edit">修改档案</button>
-          </div></details>
-          <button type="button" aria-label="收起档案" class="member-close" @click="closeDetail"><span aria-hidden="true">✕</span><span class="sr-only">收起档案</span></button>
+          <div class="member-detail-actions-top">
+            <button
+              v-if="canEdit && !detail.archivedAt"
+              type="button"
+              aria-label="修改档案"
+              class="member-edit-btn"
+              :disabled="blocked"
+              @click="edit"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
+              <span>修改</span>
+            </button>
+            <button type="button" aria-label="收起档案" class="member-close" @click="closeDetail">
+              <span aria-hidden="true">✕</span>
+              <span class="sr-only">收起档案</span>
+            </button>
+          </div>
         </header>
 
         <p v-if="copyNotice" class="mx-4 my-2 text-sm" :class="copyFailed ? 'text-rose-700' : 'text-emerald-800'" :role="copyFailed ? 'alert' : 'status'">{{ copyNotice }}</p>
@@ -247,7 +268,17 @@
     <!-- ======================================================== -->
     <!-- 交易抽屉 (RelationalSale: 扣款 / 充值 / 冲正)            -->
     <!-- ======================================================== -->
-    <RelationalSale v-if="sale" ref="saleForm" :key="sale.key" v-bind="sale" :workspace="workspace" :member-notes-label="memberNotesLabel" @close="sale = null" @done="settled" />
+    <RelationalSale
+      v-if="sale"
+      ref="saleForm"
+      :key="sale.key"
+      v-bind="sale"
+      :workspace="workspace"
+      :member-notes-label="memberNotesLabel"
+      @close="sale = null"
+      @done="settled"
+      @manage-services="handleManageServices"
+    />
 
     <!-- ======================================================== -->
     <!-- 新增 / 编辑会员表单抽屉                                  -->
@@ -329,7 +360,7 @@ const props = defineProps({
   memberNotesLabel: { type: String, default: '会员偏好与备注' }
 });
 
-const emit = defineEmits(['history', 'update:balanceFilter', 'update:searchQuery']);
+const emit = defineEmits(['history', 'update:balanceFilter', 'update:searchQuery', 'manage-services']);
 
 const balance = ref(props.balanceFilter || 'all');
 const filterOpen = ref(false);
@@ -549,12 +580,19 @@ function quickSale(member, type) {
   void openSale(type, member);
 }
 
+function handleManageServices() {
+  // 关闭当前的售卖表单
+  sale.value = null;
+  // 触发事件让父组件处理跳转
+  emit('manage-services');
+}
+
 function settled(result, draft, currentMember) {
   sale.value = null;
   receiptMemberId.value = currentMember.id;
-  receipt.value = currentMember.name + ' · ' + (props.workspace.mode === 'cloud' ? '已在本机记账，待云端确认：' : '已确认原单 ') + result.entryId + ' · 余额 ¥' + displayCents(result.balanceAfterCents);
+  receipt.value = currentMember.name + ' · 已确认原单 ' + result.entryId + ' · 该笔完成后余额 ¥' + displayCents(result.balanceAfterCents);
   if (detail.value?.id === currentMember.id) {
-    detail.value = { ...detail.value, balanceCents: result.balanceAfterCents, accountVersion: result.accountVersion };
+    if (BigInt(detail.value.accountVersion) <= BigInt(result.accountVersion)) detail.value = { ...detail.value, balanceCents: result.balanceAfterCents, accountVersion: result.accountVersion };
     void select(currentMember.id, { keepOpen: true });
   }
   voiceNotice.value = '';
@@ -712,13 +750,98 @@ defineExpose({
 .customer-identity strong { font-size: 17px; font-weight: 650; }
 .customer-phone { color: #51626a; font-size: 14px; }
 .customer-notes, .customer-visit { color: #64748b; font-size: 12px; }
-.customer-row-actions { display: grid; align-content: center; justify-items: end; gap: 4px; min-width: 0; }
+.customer-row-actions { display: grid; align-content: center; justify-items: end; gap: 8px; min-width: 0; }
 .customer-balance { font-size: 19px; font-variant-numeric: tabular-nums; }
 .customer-row-debt .customer-balance { color: #b42318; }
+
+.customer-quick-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.customer-recharge,
+.customer-consume {
+  padding: 8px 14px;
+  border: none;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+  color: white;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+.customer-recharge {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+}
+
+.customer-recharge:hover:not(:disabled) {
+  background: linear-gradient(135deg, #059669 0%, #047857 100%);
+  box-shadow: 0 4px 6px rgba(16, 185, 129, 0.3);
+}
+
+.customer-consume {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+}
+
+.customer-consume:hover:not(:disabled) {
+  background: linear-gradient(135deg, #d97706 0%, #b45309 100%);
+  box-shadow: 0 4px 6px rgba(245, 158, 11, 0.3);
+}
+
+.customer-recharge:disabled,
+.customer-consume:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.customer-recharge:active:not(:disabled),
+.customer-consume:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
 .customer-row-large-balance { grid-template-columns: minmax(0, 1fr); }
 .customer-row-large-balance .customer-row-actions { display: flex; justify-content: space-between; width: 100%; }
 .member-detail-note { border: 1px solid #f5d789; border-radius: 12px; padding: 10px; color: #713f12; background: #fffbeb; }
 .member-detail-note small { display: block; font-size: 12px; line-height: 1.5; }
 .member-detail-note p { margin: 2px 0 0; font-size: 14px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+
+.member-detail-actions-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.member-edit-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px;
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  color: white;
+  border: none;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+  box-shadow: 0 2px 4px rgba(16, 185, 129, 0.2);
+}
+
+.member-edit-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #059669 0%, #047857 100%);
+  box-shadow: 0 4px 6px rgba(16, 185, 129, 0.3);
+}
+
+.member-edit-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.member-edit-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
 @media (max-width: 420px) { .member-search input { flex-basis: 100%; } }
 </style>

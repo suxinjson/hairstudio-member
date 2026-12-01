@@ -19,7 +19,7 @@ const debit = { type: 'consume', memberId: 'example', expectedAccountVersion: '0
 const opening = { id: 'example', name: '合成会员', balanceCents: '1000' };
 const password = 'Native-Workspace-Validation-2026!';
 
-test('native login and paged first sync fence offline writing until complete, then retain the original command through restart and lost server response', async t => {
+test('cloud reads SQLite offline and sends money only online; an unknown original survives restart and never blocks other staff', async t => {
   const db = await relationalTestDatabase(); t.after(() => db.close());
   const instance = createService(db.pool);
   const { storeId } = await instance.createOwner({ username: 'native-owner', password });
@@ -71,24 +71,33 @@ test('native login and paged first sync fence offline writing until complete, th
     await state.book.sync(); assert.ok(state.book.state.revision > unchangedRevision);
     assert.equal((await state.book.read('getMember', opening.id)).notes, '同步后变化');
     online = false; await state.session.heartbeat();
-    const original = await state.book.submit('command', debit, state.book.getScope());
-    assert.equal(original.balanceAfterCents, '750'); assert.deepEqual(dispatched, []);
+    await assert.rejects(state.book.submit('command', debit, state.book.getScope()), { code: 'ONLINE_REQUIRED' });
+    assert.equal((await state.book.read('getMember', opening.id)).balanceCents, '1000'); assert.deepEqual(dispatched, []);
+    assert.equal(state.book.state.pendingCount, 0);
     await state.book.dispose(); state = create(); await state.session.init(); await connect();
-    assert.equal((await state.book.read('getMember', opening.id)).balanceCents, '750');
-    assert.equal((await state.book.pendingDetails(original.commandId)).command.id, original.commandId);
-    await state.session.logout(); online = true;
+    assert.equal((await state.book.read('getMember', opening.id)).balanceCents, '1000');
+    online = true; await state.session.heartbeat(); dropResponse = true;
+    await assert.rejects(state.book.submit('command', debit, state.book.getScope()), error => error.network === true);
+    const originalId = state.book.state.financialRows[0].id;
+    assert.equal((await state.book.read('getMember', opening.id)).balanceCents, '1000', 'no speculative local debit');
+    assert.equal((await ledger.getMember(owner, opening.id)).balanceCents, '750');
+    assert.equal(state.book.state.pendingCount, 0);
+    await state.session.logout();
     await state.session.login(origin, 'native-clerk', password); await connect(); await state.book.sync();
-    assert.equal(state.book.state.syncError, 'PENDING_ACTOR_CHANGED');
-    assert.deepEqual(dispatched, []);
-    await state.session.logout(); dropResponse = true;
+    assert.equal(state.book.state.financialRows.length, 0);
+    assert.equal((await state.book.read('getMember', opening.id)).balanceCents, '750');
+    await state.book.submit('task', { type: 'member.create', data: { name: '无关的新会员' } }, state.book.getScope());
+    assert.deepEqual(dispatched, [originalId]);
+    await state.session.logout();
     await state.session.login(origin, 'native-owner', password); await connect(); await state.book.sync();
-    assert.deepEqual(dispatched, [original.commandId]);
+    assert.deepEqual(dispatched, [originalId]);
     assert.equal((await ledger.getMember(owner, opening.id)).balanceCents, '750');
     await state.book.dispose(); state = create(); await state.session.init(); await state.session.heartbeat(); await connect();
     await state.book.sync();
+    const result = await state.book.financial.retry(originalId); assert.equal(result.entryId, originalId);
     assert.equal(state.book.state.pendingCount, 0);
     assert.equal((await ledger.listLedger(owner)).items.length, 1);
-    assert.ok(dispatched.every(id => id === original.commandId));
+    assert.deepEqual(dispatched, [originalId]);
   } finally { await state.book.dispose(); }
 });
 

@@ -1,26 +1,19 @@
 import { assertJsonBudget, DATA_LIMITS } from './data-limits.js';
-import { validateFinancialCommand, memberInput, versionOf, ENTITY_ID, COMMAND_ID } from './relational-contract.js';
+import { memberInput, versionOf, ENTITY_ID, COMMAND_ID } from './relational-contract.js';
 import { taskRequest } from './relational-tasks.js';
 import { ledgerEpochOf, requireLedgerEpoch } from './ledger-epoch.js';
 import { parseCents } from './ledger-domain.js';
 import { configurationInput } from './relational-sales.js';
 import { canonicalJSON } from './canonical-json.js';
+import { createFinancialWrites } from './financial-writes.js';
 
-const validation = { command: validateFinancialCommand, task: taskRequest };
 // Only these errors follow the server's ID lock and receipt check. Auth,
 // generation, transport and receipt conflicts do not prove non-commit.
-const checkedRejections = {
-  command: new Map([['ACCOUNT_VERSION_CHANGED', 409], ['MEMBER_VERSION_CHANGED', 409], ['CONFIGURATION_VERSION_CHANGED', 409], ['SALE_PRICE_CHANGED', 409],
-    ['GIFT_DISABLED', 409], ['BALANCE_CONFLICT', 409], ['ALREADY_REVERSED', 409], ['WRITE_MEMBER_ARCHIVED', 409],
-    ['WRITE_MEMBER_NOT_FOUND', 404], ['ORIGINAL_ENTRY_NOT_FOUND', 404], ['ORIGINAL_ENTRY_MISMATCH', 409],
-    ['ORIGINAL_ENTRY_REVERSAL', 409], ['REVERSAL_REJECTED', 400], ['MEMBER_PHONE_IN_USE', 409]]),
-  task: new Map([['MEMBER_VERSION_CHANGED', 409], ['CONFIGURATION_VERSION_CHANGED', 409], ['MEMBER_BALANCE_NOT_ZERO', 409],
-    ['WRITE_MEMBER_ARCHIVED', 409], ['WRITE_MEMBER_NOT_FOUND', 404], ['MEMBER_PHONE_IN_USE', 409], ['MEMBER_PHONE_INVALID', 400]])
-};
+const checkedRejections = new Map([['MEMBER_VERSION_CHANGED', 409], ['CONFIGURATION_VERSION_CHANGED', 409], ['MEMBER_BALANCE_NOT_ZERO', 409],
+  ['WRITE_MEMBER_ARCHIVED', 409], ['WRITE_MEMBER_NOT_FOUND', 404], ['MEMBER_PHONE_IN_USE', 409], ['MEMBER_PHONE_INVALID', 400]]);
 // A timed-out first transmission might still arrive after a retry. Mutable
 // rejection reasons cannot close that uncertain request without a DB fence.
-const stableRejections = new Set(['ACCOUNT_VERSION_CHANGED', 'MEMBER_VERSION_CHANGED', 'CONFIGURATION_VERSION_CHANGED',
-  'BALANCE_CONFLICT', 'ALREADY_REVERSED', 'ORIGINAL_ENTRY_MISMATCH', 'ORIGINAL_ENTRY_REVERSAL', 'REVERSAL_REJECTED']);
+const stableRejections = new Set(['MEMBER_VERSION_CHANGED', 'CONFIGURATION_VERSION_CHANGED']);
 const errorWith = (message, code) => Object.assign(new Error(message), { code, status: 409 });
 const keyOf = ({ storeId, actorId, deviceId }) => 'hairstudio_v2_pending:' + storeId + ':' + actorId + ':' + deviceId;
 function actorMatches(a, b) { return a && b && a.storeId === b.storeId && a.actorId === b.actorId && a.deviceId === b.deviceId; }
@@ -32,17 +25,6 @@ function scopeOf(value) {
 
 const mismatch = () => errorWith('服务器回执与原请求不匹配，已保留待办', 'RECEIPT_MISMATCH');
 const instant = value => typeof value === 'string' && value.length === 24 && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
-function commandResult(row, original) {
-  if (!row || row.storeId !== original.storeId || row.ledgerEpoch !== original.ledgerEpoch || row.memberId !== original.memberId ||
-      row.commandId !== original.id || row.entryId !== original.id || row.type !== (original.type === 'reverse' ? 'reversal' : original.type) ||
-      row.accountVersion !== String(BigInt(original.expectedAccountVersion) + 1n) || !instant(row.occurredAt)) throw mismatch();
-  versionOf(row.cursor, '回执水位');
-  const delta = parseCents(row.deltaCents);
-  if (delta === 0n || parseCents(row.balanceBeforeCents) + delta !== parseCents(row.balanceAfterCents) ||
-      original.type === 'consume' && delta !== -BigInt(original.amountCents) ||
-      original.type === 'recharge' && delta !== BigInt(original.actualPayCents) + BigInt(original.giftCents ?? '0')) throw mismatch();
-  return row;
-}
 function taskResult(receipt, input, replay) {
   const row = receipt?.result;
   if (receipt?.taskId !== input.id || receipt.ledgerEpoch !== input.ledgerEpoch || receipt.type !== input.type ||
@@ -64,15 +46,16 @@ function taskResult(receipt, input, replay) {
   }
   return row;
 }
-function verified(kind, row, input, replay) {
-  try { return kind === 'command' ? commandResult(row, input) : taskResult(row, input, replay); }
+function verified(row, input, replay) {
+  try { return taskResult(row, input, replay); }
   catch { throw mismatch(); }
 }
 
 // Only the original unresolved request lives here. No membership/ledger cache
 // or generated replacement is written to browser storage. The key excludes the
 // epoch explicitly so a restore cannot hide or rebind the original request.
-export function createOnlineLedgerWrites({ remote, storage, lock, getScope, id = () => crypto.randomUUID() }) {
+export function createOnlineLedgerWrites({ remote, storage, lock, getScope, id = () => crypto.randomUUID(), financialChanged, financialReviewed }) {
+  const financial = createFinancialWrites({ remote, storage, lock, getScope, id, changed: financialChanged, reviewed: financialReviewed });
   const assertCurrent = captured => {
     const current = scopeOf(getScope());
     if (!actorMatches(captured, current)) throw errorWith('账号或设备已变化，请保留原待办并重新登录核对', 'AUTH_CONTEXT_CHANGED');
@@ -84,10 +67,10 @@ export function createOnlineLedgerWrites({ remote, storage, lock, getScope, id =
     if (raw === null) return null;
     try {
       const captured = JSON.parse(raw);
-      if (!['command', 'task'].includes(captured?.kind)) throw new Error();
-      const normalized = validation[captured.kind](captured.input);
+      if (captured?.kind !== 'task') throw new Error();
+      const normalized = taskRequest(captured.input);
       if (!actorMatches(context, normalized)) throw new Error();
-      if (captured.rejected !== undefined && !checkedRejections[captured.kind].has(captured.rejected)) throw new Error();
+      if (captured.rejected !== undefined && !checkedRejections.has(captured.rejected)) throw new Error();
       return { kind: captured.kind, input: normalized, rejected: captured.rejected };
     } catch { throw errorWith('原待办不可读取，请保留浏览器数据以供核对', 'PENDING_INVALID'); }
   }
@@ -100,15 +83,15 @@ export function createOnlineLedgerWrites({ remote, storage, lock, getScope, id =
     if (replay) {
       try {
         const options = { ledgerEpoch: input.ledgerEpoch };
-        result = verified(kind, await remote[kind === 'command' ? 'getCommand' : 'getTask'](input.id, options), input, true);
-      } catch (error) { if (error.status !== 404 || error.code !== (kind === 'command' ? 'COMMAND_NOT_FOUND' : 'TASK_NOT_FOUND')) throw error; }
+        result = verified(await remote.getTask(input.id, options), input, true);
+      } catch (error) { if (error.status !== 404 || error.code !== 'TASK_NOT_FOUND') throw error; }
     }
     if (result === undefined) {
       assertCurrent(context);
       try {
-        result = verified(kind, await remote[kind === 'command' ? 'executeCommand' : 'executeTask'](input), input, false);
+        result = verified(await remote.executeTask(input), input, false);
       } catch (error) {
-        if (error.status !== undefined && checkedRejections[kind].get(error.code) === error.status && (!replay || stableRejections.has(error.code))) {
+        if (error.status !== undefined && checkedRejections.get(error.code) === error.status && (!replay || stableRejections.has(error.code))) {
           assertCurrent(context);
           storage.setItem(key, JSON.stringify({ kind, input, rejected: error.code }));
         }
@@ -134,6 +117,7 @@ export function createOnlineLedgerWrites({ remote, storage, lock, getScope, id =
     });
   }
   return {
+    financial,
     pending() {
       const current = getScope();
       if (!current) return null;
@@ -142,9 +126,10 @@ export function createOnlineLedgerWrites({ remote, storage, lock, getScope, id =
         rejection: pending.rejected ?? null, generationChanged: context.ledgerEpoch !== pending.input.ledgerEpoch } : null;
     },
     async submit(kind, draft, scope) {
-      if (!['command', 'task'].includes(kind)) throw Error('未知账本请求');
+      if (kind === 'command') return financial.submit(draft, scope);
+      if (kind !== 'task') throw Error('未知账本请求');
       const context = scopeOf(scope), key = keyOf(context);
-      const input = validation[kind]({ ...draft, ...context, id: id() });
+      const input = taskRequest({ ...draft, ...context, id: id() });
       assertJsonBudget(input, DATA_LIMITS.operationBytes);
       const captured = { kind, input }, raw = JSON.stringify(captured);
       return lock(key, async () => {

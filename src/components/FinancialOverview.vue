@@ -190,7 +190,7 @@
 </template>
 
 <script setup>
-import { computed, ref, watch, onMounted } from 'vue';
+import { computed, ref, watch, onMounted, onScopeDispose } from 'vue';
 import { Receipt, BarChart3 } from 'lucide-vue-next';
 import { displayCents, displayAbsoluteCents, todayBusiness, businessDays } from '../relational-presentation.js';
 
@@ -215,14 +215,14 @@ const topMembers = ref([]);
 const balances = computed(() => todayData.value?.balances || null);
 const hasDebt = computed(() => balances.value && BigInt(balances.value.debtCents || '0') < 0n);
 
+const displayedDay = ref(todayBusiness());
 const todayDate = computed(() => {
-  const date = new Date();
-  return date.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' });
+  const date = new Date(displayedDay.value + 'T00:00:00Z');
+  return date.toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric', weekday: 'short' });
 });
 
 const currentMonth = computed(() => {
-  const date = new Date();
-  return `${date.getMonth() + 1}月`;
+  return `${Number(displayedDay.value.slice(5, 7))}月`;
 });
 
 const todayProfit = computed(() => {
@@ -338,6 +338,7 @@ async function loadWeekTrend() {
     const scope = businessDays(weekAgo, today);
     const result = await props.workspace.read('reportBusiness', { ...scope, offsetMinutes: 480 });
     weekTrend.value = result.trend || [];
+    topMembers.value = (result.ranking || []).slice(0, 3);
   } catch (error) {
     console.error('Failed to load week trend:', error);
   }
@@ -360,33 +361,29 @@ async function loadTopServices() {
   }
 }
 
-// 加载活跃会员
-async function loadTopMembers() {
-  try {
-    const today = todayBusiness();
-    const weekAgo = new Date(Date.parse(today + 'T00:00:00Z') - 6 * 86400000).toISOString().slice(0, 10);
-    const scope = businessDays(weekAgo, today);
-    const result = await props.workspace.read('reportBusiness', { ...scope, offsetMinutes: 480 });
-    topMembers.value = (result.ranking || []).slice(0, 3);
-  } catch (error) {
-    console.error('Failed to load top members:', error);
-  }
-}
-
 function loadAll() {
+  displayedDay.value = todayBusiness();
   loadTodayData();
   loadMonthData();
   loadWeekTrend();
   loadTopServices();
-  loadTopMembers();
 }
 
 watch(() => props.workspace.state.revision, () => {
   if (props.workspace.state.book) loadAll();
 });
 
+let dayTimer;
+function checkDay() {
+  if (document.visibilityState !== 'hidden' && props.workspace.state.book && displayedDay.value !== todayBusiness()) loadAll();
+}
 onMounted(() => {
   if (props.workspace.state.book) loadAll();
+  window.addEventListener('focus', checkDay); document.addEventListener('visibilitychange', checkDay);
+  dayTimer = setInterval(checkDay, 60000);
+});
+onScopeDispose(() => {
+  clearInterval(dayTimer); window.removeEventListener('focus', checkDay); document.removeEventListener('visibilitychange', checkDay);
 });
 </script>
 

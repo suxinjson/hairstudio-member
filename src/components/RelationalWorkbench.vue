@@ -1,6 +1,9 @@
 <template>
+  <div class="book-workspace-root">
   <div class="book-workbench book-stack max-w-full overflow-x-hidden" :key="bookKey">
     <RelationalPending v-if="workspace.state.book" :workspace="workspace" :owner="owner" :copy-text="copyText" />
+    <p v-if="workspace.state.financialMessage" class="book-panel book-success" role="status">{{ workspace.state.financialMessage }}</p>
+    <p v-if="workspace.state.financialError" class="book-panel book-alert" role="alert">{{ workspace.state.financialError }}</p>
     <slot name="connection" />
 
     <div v-if="active !== 'settings' && !workspace.state.book" class="book-panel book-stack">
@@ -10,7 +13,7 @@
 
     <!-- 1. 会员中心主视图 -->
     <RelationalMembers 
-      v-else-if="active === 'members'" 
+      v-if="workspace.state.book && showMembers && visitedPages.has('members')" v-show="active === 'members'"
       ref="memberPage" 
       :workspace="workspace" 
       :owner="owner" 
@@ -24,30 +27,33 @@
       :search-query="searchQuery"
       @update:balance-filter="memberFilter = $event; $emit('update:balanceFilter', $event)"
       @update:search-query="$emit('update:searchQuery', $event)"
-      @history="openHistory" 
+      @history="openHistory"
+      @manage-services="handleManageServices"
     />
 
     <!-- 2. 账务中心：经营概览与财务流水 -->
-    <div v-else-if="active === 'ledger'" class="space-y-3.5">
+    <div v-if="workspace.state.book && showLedger && visitedPages.has('ledger')" v-show="active === 'ledger'" class="space-y-3.5">
       <!-- 账务分栏切换器 -->
-      <div class="ledger-tabs flex gap-1 p-1 bg-slate-200/80 rounded-2xl" role="tablist" aria-label="账务视图">
+      <div class="ledger-tabs flex gap-1 p-1 bg-slate-200/80 rounded-2xl backdrop-blur-md" role="tablist" aria-label="账务视图">
         <button 
           v-for="view in ledgerViews" 
           :key="view.key" 
           type="button" 
           role="tab"
-          class="flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all text-center"
+          class="ledger-tab-btn flex-1 flex flex-col items-center gap-1 py-2 px-3 rounded-xl text-xs font-bold transition-all"
           :class="ledgerView === view.key ? 'bg-white text-emerald-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
           :aria-selected="ledgerView === view.key" 
+          :aria-label="view.label"
           @click="ledgerView = view.key"
         >
-          {{ view.label }}
+          <span class="text-base" aria-hidden="true">{{ view.icon }}</span>
+          <span class="text-[11px]">{{ view.label }}</span>
         </button>
       </div>
 
       <!-- 经营概览 (新首页) -->
       <FinancialOverview 
-        v-if="ledgerView === 'overview'" 
+        v-if="feature('reports') && visitedLedger.has('overview')" v-show="ledgerView === 'overview'"
         :workspace="workspace"
         @view-ledger="ledgerView = 'transactions'"
         @view-reports="ledgerView = 'reports'"
@@ -55,11 +61,11 @@
       />
 
       <!-- 完整经营报表 -->
-      <RelationalReports v-else-if="ledgerView === 'reports'" :workspace="workspace" initial-period="today" />
+      <RelationalReports v-if="feature('reports') && visitedLedger.has('reports')" v-show="ledgerView === 'reports'" :workspace="workspace" initial-period="today" />
 
       <!-- 财务流水明细 -->
       <RelationalLedger 
-        v-else-if="ledgerView === 'transactions'" 
+        v-if="feature('cashier') && visitedLedger.has('transactions')" v-show="ledgerView === 'transactions'"
         ref="ledgerPage" 
         :workspace="workspace" 
         :owner="owner && writable" 
@@ -137,7 +143,7 @@
           <h3 class="text-base font-black text-slate-900 m-0">使用帮助</h3>
           <div class="space-y-2.5 text-xs text-slate-600 leading-relaxed">
             <p v-if="workspace.mode === 'standalone'" class="m-0"><strong>独立离线：</strong>在离线授权有效期内，本机可读取资料与记账。独立账本不会自动上传云端，请定期保存并核验外部备份。</p>
-            <p v-else-if="workspace.mode === 'cloud'" class="m-0"><strong>离线收银与同步：</strong>使用授权有效时，断网可继续在本机记账；联网后自动同步。存在未明原单时，先按原号核对结果。</p>
+            <p v-else-if="workspace.mode === 'cloud'" class="m-0"><strong>云账本：</strong>本机缓存支持断网查看。资金记账需要联网确认，结果未知或短时间同类操作可在铃铛中按原单核对。</p>
             <p v-else class="m-0"><strong>网页收银：</strong>需要连接服务器才能读取资料和记账。请求结果不明时，先核对原单，再进行下一笔操作。</p>
             <p class="m-0"><strong>欠款与冲正：</strong>欠款交易须明确勾选同意。店主冲正会保留原记录，只调整账务；实际退款需另行办理。</p>
             <p class="m-0"><strong>备份：</strong>{{ workspace.mode === 'standalone' ? '从数据备份与恢复保存账本，并确认外部文件读回核验成功。' : '店主可在商家后台执行云端备份，备份结果需核验。' }}</p>
@@ -197,6 +203,7 @@
       </button>
     </div>
   </nav>
+  </div>
 </template>
 
 <script setup>
@@ -239,6 +246,9 @@ const memberFilter = ref('all');
 const ledgerView = ref('overview');
 const settingsSubTab = ref('overview');
 const visitedSettings = reactive(new Set());
+const visitedPages = reactive(new Set()), visitedLedger = reactive(new Set());
+watch(active, page => visitedPages.add(page), { immediate: true, flush: 'sync' });
+watch(ledgerView, page => visitedLedger.add(page), { immediate: true, flush: 'sync' });
 watch(settingsSubTab, page => { if (page !== 'overview') visitedSettings.add(page); }, { flush: 'sync' });
 
 const memberPage = ref(null);
@@ -254,9 +264,9 @@ watch([showMembers, showLedger], () => {
 }, { immediate: true });
 
 const ledgerViews = computed(() => [
-  ...(props.feature('reports') ? [{ key: 'overview', label: '经营概览' }] : []),
-  ...(props.feature('cashier') ? [{ key: 'transactions', label: '财务流水' }] : []),
-  ...(props.feature('reports') ? [{ key: 'reports', label: '完整报表' }] : [])
+  ...(props.feature('reports') ? [{ key: 'overview', label: '经营概览', icon: '📊' }] : []),
+  ...(props.feature('cashier') ? [{ key: 'transactions', label: '财务流水', icon: '📝' }] : []),
+  ...(props.feature('reports') ? [{ key: 'reports', label: '完整报表', icon: '📈' }] : [])
 ]);
 watch(ledgerViews, views => {
   if (views.length && !views.some(view => view.key === ledgerView.value)) ledgerView.value = views[0].key;
@@ -313,7 +323,8 @@ watch(settingsGroups, groups => {
   if (settingsSubTab.value !== 'overview' && !groups.some(group => group.items.some(item => item.page === settingsSubTab.value))) settingsSubTab.value = 'overview';
 });
 
-const hasOpenAction = computed(() => Boolean(memberPage.value?.hasOpenAction || ledgerPage.value?.hasOpenAction || active.value === 'settings' && settingsSubTab.value !== 'overview'));
+const hasOpenAction = computed(() => Boolean(active.value === 'members' && memberPage.value?.hasOpenAction ||
+  active.value === 'ledger' && ledgerView.value === 'transactions' && ledgerPage.value?.hasOpenAction || active.value === 'settings' && settingsSubTab.value !== 'overview'));
 const bookKey = computed(() => JSON.stringify([props.identity, props.workspace.state.book?.ledgerEpoch]));
 
 watch(() => props.identity, () => {
@@ -322,6 +333,7 @@ watch(() => props.identity, () => {
   ledgerView.value = ledgerViews.value[0]?.key || 'summary';
   settingsSubTab.value = 'overview';
   visitedSettings.clear();
+  visitedPages.clear(); visitedPages.add(active.value); visitedLedger.clear(); visitedLedger.add(ledgerView.value);
 });
 
 watch(bookKey, () => {
@@ -333,6 +345,12 @@ function openHistory(id, name) {
   active.value = 'ledger';
   emit('update:searchQuery', '');
   ledgerView.value = 'transactions';
+}
+
+function handleManageServices() {
+  // 跳转到设置页面的服务配置
+  active.value = 'settings';
+  settingsSubTab.value = 'configuration';
 }
 
 function openLedgerView(view = 'transactions') {
@@ -368,6 +386,7 @@ defineExpose({
   activeTab: active,
   ledgerView,
   hasOpenAction,
+  openHistory,
   openAccount: () => openPage('account'),
   openUpdate: () => openPage('update'),
   openBackup: () => openPage('backup'),
@@ -386,7 +405,8 @@ defineExpose({
     }
   },
   goHome: () => {
-    if (props.workspace.state.busy || memberPage.value?.goBack() || ledgerPage.value?.goBack()) {
+    if (props.workspace.state.busy || active.value === 'members' && memberPage.value?.goBack() ||
+        active.value === 'ledger' && ledgerView.value === 'transactions' && ledgerPage.value?.goBack()) {
       return true;
     }
     if (active.value === 'ledger' && history.value.id) {

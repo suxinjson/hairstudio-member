@@ -12,6 +12,7 @@ import { relationalTestDatabase } from '../server/tests/helpers/relational-datab
 import { exerciseLedger } from '../tests/helpers/ledger-random-model.mjs';
 import { openNodeSqlite } from './sqlite-node-driver.mjs';
 import { refactorSources } from './refactor-source.mjs';
+import { confirmedCommand } from '../server/tests/helpers/confirmed-command.js';
 
 const { values } = parseArgs({ options: { engine: { type: 'string' }, start: { type: 'string', default: '1' }, seeds: { type: 'string', default: '1000' },
   steps: { type: 'string', default: '200' }, workers: { type: 'string', default: '1' } } });
@@ -60,11 +61,12 @@ async function postgresWorker() {
       async scenario() {
         // This schema was created for this worker. Keep login/entitlements;
         // each seed starts with a fresh empty business book.
-        await db.pool.query('TRUNCATE member_profiles,account_opening_batches,ledger_command_receipts,application_task_receipts,store_changes,store_change_heads,store_recharge_settings,audit_events RESTART IDENTITY CASCADE');
+        await db.pool.query('TRUNCATE member_profiles,account_opening_batches,ledger_command_receipts,financial_intents,application_task_receipts,store_changes,store_change_heads,store_recharge_settings,audit_events RESTART IDENTITY CASCADE');
         fault = false;
         return checkFixture({ scope, postgres: true, query, actor: identity.id, deviceId, close() {}, setTime: value => { time = value; }, failNextAudit: () => { fault = true; },
           async call(name, ...args) {
             if (Date.now() - refreshed > 8 * 60000) { session = await service.refresh(session.refreshToken, 'web'); identity = await service.authenticate(session.accessToken); refreshed = Date.now(); }
+            if (name === 'executeCommand') return confirmedCommand(service.relational, identity, args[0]);
             return service.relational[name](identity, ...args);
           } });
       } };

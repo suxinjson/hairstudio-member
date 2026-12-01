@@ -85,6 +85,16 @@ export async function relationalRoute({ ledger, identity, request, response, url
     }
   }
   if (route === 'POST /api/v2/commands') return { status: 200, value: await ledger.executeCommand(identity, await readBody(request, DATA_LIMITS.operationBytes)) };
+  if (route === 'GET /api/v2/command-intents') return { status: 200, value: await ledger.listCommandIntents(identity, query) };
+  if (request.method === 'GET' && (match = /^\/api\/v2\/command-intents\/([a-zA-Z0-9-]{16,80})$/.exec(path))) {
+    return { status: 200, value: await ledger.getCommandIntent(identity, match[1], query) };
+  }
+  if (request.method === 'POST' && (match = /^\/api\/v2\/command-intents\/([a-zA-Z0-9-]{16,80})\/(review|confirm|cancel|link)$/.exec(path))) {
+    const body = await readBody(request, DATA_LIMITS.operationBytes);
+    if (body.command?.id !== match[1]) throw new ApiError(400, '路径与原单号不一致');
+    guard.take('command-decision:' + identity.id, 120);
+    return { status: 200, value: await ledger.decideCommand(identity, { ...body, action: match[2] }) };
+  }
   if (request.method === 'GET' && (match = /^\/api\/v2\/commands\/([a-zA-Z0-9-]{16,80})$/.exec(path))) return { status: 200, value: await ledger.getCommand(identity, match[1], query) };
   if (route === 'POST /api/v2/import/openings/preview' || route === 'POST /api/v2/import/openings') {
     guard.take('v2-import:' + identity.id, 3);

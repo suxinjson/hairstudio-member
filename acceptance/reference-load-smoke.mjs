@@ -61,7 +61,7 @@ try {
   backend=createApi({pool,service,production:true,trustedProxyIPs:['127.0.0.1'],allowedOrigins:[origin]});
   let drop=false,dropped=0;
   backend.prependListener('request',(req,res)=>{
-    if (drop && req.method==='POST' && req.url==='/api/v2/commands') {
+    if (drop && req.method==='POST' && /^\/api\/v2\/command-intents\/[^/]+\/confirm$/.test(req.url)) {
       const end=res.end;
       res.end=function (...args) {
         if (this.statusCode===200) { drop=false; dropped++; this.destroy(); return this; }

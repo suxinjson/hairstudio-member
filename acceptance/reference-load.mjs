@@ -8,6 +8,7 @@ import { performance } from 'node:perf_hooks';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { canonicalJSON } from '../src/canonical-json.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const money = /^(0|-?[1-9][0-9]{0,30})$/;
@@ -149,6 +150,22 @@ export function verifyReceipt(lane, input, value) {
   lane.balance = changed; lane.version = version; lane.committed++; lane.store.committed++; lane.pending = null;
 }
 
+// Each isolated load-plan write represents a distinct synthetic collection.
+// A review is part of that write's measured work; never count it as a receipt.
+export async function executeSyntheticRecharge(lane, command) {
+  let value = await lane.call('/api/v2/commands', command);
+  if (value.status === 'awaiting_confirmation') {
+    check(scoped(value, lane) && value.commandId === command.id && value.memberId === lane.memberId && value.type === 'recharge' &&
+      canonicalJSON(value.command) === canonicalJSON(command) && value.review?.memberId === lane.memberId &&
+      value.review.accountVersion === lane.version && value.review.balanceBeforeCents === lane.balance && value.review.deltaCents === '2' &&
+      value.review.balanceAfterCents === String(BigInt(lane.balance) + 2n) && value.reviewVersion === value.stateVersion &&
+      integerString(value.reviewVersion, counter) && /^[a-zA-Z0-9_-]{22}$/.test(value.confirmationToken ?? ''), 'REVIEW_MISMATCH');
+    value = await lane.call('/api/v2/command-intents/' + command.id + '/confirm', {
+      command, reviewVersion: value.reviewVersion, confirmationToken: value.confirmationToken });
+  }
+  return value;
+}
+
 function acceptedThrottle(error) {
   return error.status === 429 && error.apiCode === 'RATE_LIMITED' ? 'rateLimited' : error.status === 503 && error.apiCode === 'SERVER_BUSY' ? 'serverBusy' : null;
 }
@@ -160,7 +177,7 @@ async function callMix(kind, lane, { range, journal, isSmoke }) {
     await journal({ event: 'original', lane: lane.index, command });
     lane.pending = command;
     const start = performance.now();
-    try { verifyReceipt(lane, command, await lane.call('/api/v2/commands', command)); }
+    try { verifyReceipt(lane, command, await executeSyntheticRecharge(lane, command)); }
     catch (error) { if (acceptedThrottle(error)) lane.pending = null; throw error; }
     return performance.now() - start;
   }

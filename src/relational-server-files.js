@@ -78,7 +78,7 @@ export function createServerArchiveFiles({ workspace, api, savePicker = globalTh
           async function* tap() {
             for await (const value of chunks(response.body, checkpoint)) { transfer.update(value); await target.write(value); yield value; }
           }
-          return readRelationalArchive({ chunks: tap(), tables: PG_BACKUP_TABLES, engine: 'postgres', schemaVersion: 2, storeId: scope.storeId,
+          return readRelationalArchive({ chunks: tap(), tables: PG_BACKUP_TABLES, engine: 'postgres', schemaVersion: 3, storeId: scope.storeId,
             hash: hashFrame, validateRow: () => {}, checkpoint, onHeader: header => {
               if (header.ledgerEpoch !== scope.ledgerEpoch) throw failure('备份账本代际已变化');
             } });

@@ -5,6 +5,7 @@
       <div><h2 id="notice-center-title" tabindex="-1" ref="heading">提醒中心</h2><p>{{ pendingCount ? `${pendingCount} 条待看提醒，集中在这里处理` : '暂无待看提醒，安心处理店务' }}</p></div>
       <span class="notice-auto-label">自动更新</span>
     </div>
+    <slot />
     <div class="notice-view-tabs" aria-label="提醒状态">
       <button v-for="tab in tabs" :key="tab.value" type="button" :aria-pressed="view === tab.value" @click="view = tab.value">{{ tab.label }}<span>{{ tab.count }}</span></button>
     </div>

@@ -141,7 +141,9 @@ test('cutover rehearsal: 91 synthetic openings, reopened SQLite, exact retry, re
   assert.notEqual(restored.ledgerEpoch, targetBook.ledgerEpoch); assert.notEqual(restored.ledgerEpoch, ledgerEpoch);
   assert.deepEqual(await walk(query => target.remote.listMembers({ ...query, ledgerEpoch: restored.ledgerEpoch })), expected);
   const afterRestore = { ...sale(charge.memberId, 'recharge', 3, { actualPayCents: '5' }), actorId: target.actorId, deviceId: target.deviceId, ledgerEpoch: restored.ledgerEpoch };
-  assert.equal((await target.remote.executeCommand(afterRestore)).balanceAfterCents, '242');
+  const review = await target.remote.executeCommand(afterRestore);
+  assert.equal(review.status, 'awaiting_confirmation');
+  assert.equal((await target.remote.confirmCommand(afterRestore, { reviewVersion: review.reviewVersion, confirmationToken: review.confirmationToken })).balanceAfterCents, '242');
   assert.deepEqual(await target.request(restorePath, upload), restored);
   assert.equal((await target.remote.getMember(charge.memberId, { ledgerEpoch: restored.ledgerEpoch })).balanceCents, '242');
   await assert.rejects(target.remote.executeCommand({ ...afterRestore, id: randomUUID(), ledgerEpoch }), { code: 'LEDGER_EPOCH_MISMATCH' });

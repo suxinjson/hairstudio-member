@@ -246,6 +246,26 @@ CREATE TABLE IF NOT EXISTS ledger_command_receipts (
   device_id text NOT NULL, request_hash char(64) NOT NULL, command_type text NOT NULL, result jsonb NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(store_id,command_id)
 );
+CREATE TABLE IF NOT EXISTS financial_intents (
+  store_id uuid NOT NULL REFERENCES stores(id), command_id text NOT NULL, ledger_epoch uuid NOT NULL,
+  actor_id uuid NOT NULL REFERENCES users(id), device_id text NOT NULL, request_hash char(64) NOT NULL,
+  command jsonb NOT NULL, status text NOT NULL CHECK(status IN ('awaiting_confirmation','committed','cancelled','expired','rejected')),
+  version bigint NOT NULL DEFAULT 1 CHECK(version>0), review jsonb, token_hash char(64), token_expires_at timestamptz, linked_entry_id text, failure jsonb,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(), expires_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY(store_id,command_id)
+);
+CREATE INDEX IF NOT EXISTS financial_intents_actor_page ON financial_intents(store_id,actor_id,device_id,ledger_epoch,command_id) WHERE status='awaiting_confirmation';
+CREATE OR REPLACE FUNCTION enforce_financial_intent_transition() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (NEW.store_id,NEW.command_id,NEW.ledger_epoch,NEW.actor_id,NEW.device_id,NEW.request_hash,NEW.command,NEW.created_at,NEW.expires_at)
+    IS DISTINCT FROM (OLD.store_id,OLD.command_id,OLD.ledger_epoch,OLD.actor_id,OLD.device_id,OLD.request_hash,OLD.command,OLD.created_at,OLD.expires_at)
+    OR OLD.status<>'awaiting_confirmation' OR NEW.version<>OLD.version+1 THEN
+    RAISE EXCEPTION 'invalid financial intent transition';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS financial_intent_transition ON financial_intents;
+CREATE TRIGGER financial_intent_transition BEFORE UPDATE ON financial_intents FOR EACH ROW EXECUTE FUNCTION enforce_financial_intent_transition();
 -- Immutable per-task response, never a mutable member/configuration fact source.
 CREATE TABLE IF NOT EXISTS application_task_receipts (
   store_id uuid NOT NULL REFERENCES stores(id), task_id text NOT NULL, ledger_epoch uuid NOT NULL,
@@ -375,7 +395,7 @@ BEGIN
     BEGIN
       ANALYZE %1$I.member_profiles, %1$I.ledger_entries,
         %1$I.account_opening_batches, %1$I.application_batches,
-        %1$I.ledger_command_receipts, %1$I.store_changes, %1$I.audit_events;
+        %1$I.ledger_command_receipts, %1$I.financial_intents, %1$I.store_changes, %1$I.audit_events;
     END;
     $body$
   $definition$, current_schema());

@@ -3,7 +3,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { isIP } from 'node:net';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import pg from 'pg';
 import { provisionStore } from '../server/provision-store.js';
 import { hashPassword } from '../server/security.js';
@@ -35,9 +35,10 @@ function input() {
   }};
 }
 
-async function seedHistory(client, store) {
+export async function seedHistory(client, store) {
   const {storeId, prefix, members, versions, anchor, ledgerEpoch, actorId, deviceId, paid} = store;
   const total = members * versions, head = members + total * 2;
+  await client.query('CREATE TEMP TABLE IF NOT EXISTS refqa_entries(id text,member_id text,version integer,kind text,delta integer,before_cents integer,after_cents integer,paid integer,at timestamptz,cursor bigint) ON COMMIT DROP');
   await client.query(
     "INSERT INTO member_profiles(store_id,id,name,created_at,updated_at) SELECT $1,$4::text||'-m'||lpad(i::text,5,'0'),$4::text||'-person-'||i," +
     "$3::timestamptz-make_interval(days=>$5::int+1),$3::timestamptz-make_interval(days=>$5::int+1) FROM generate_series(1,$2::int) i",[storeId,members,anchor,prefix,versions]);
@@ -74,15 +75,22 @@ async function seedHistory(client, store) {
     "jsonb_build_object('expectedAccountVersion',(h.version-1)::text,'id',h.id,'ledgerEpoch',$2::uuid,'memberId',h.member_id,'storeId',$1::uuid,'type',h.kind) || " +
     "CASE WHEN h.paid>0 THEN jsonb_build_object('actualPayCents',h.paid::text,'payMethod','cash') ELSE jsonb_build_object('amountCents','25','itemsSummary','fixture-service') END)) AS j",
     [storeId,ledgerEpoch,actorId,deviceId]);
+  await client.query('INSERT INTO financial_intents(store_id,command_id,ledger_epoch,actor_id,device_id,request_hash,command,status,version,created_at,expires_at,updated_at) ' +
+    "SELECT r.store_id,r.command_id,r.ledger_epoch,r.actor_id,r.device_id,r.request_hash," +
+    "jsonb_build_object('expectedAccountVersion',(h.version-1)::text,'id',h.id,'ledgerEpoch',$2::uuid,'memberId',h.member_id,'storeId',$1::uuid,'type',h.kind) || " +
+    "CASE WHEN h.paid>0 THEN jsonb_build_object('actualPayCents',h.paid::text,'payMethod','cash') ELSE jsonb_build_object('amountCents','25','itemsSummary','fixture-service') END," +
+    "'committed',2,r.created_at,r.created_at+interval '24 hours',r.created_at FROM ledger_command_receipts r " +
+    'JOIN pg_temp.refqa_entries h ON h.id=r.command_id WHERE r.store_id=$1', [storeId,ledgerEpoch]);
   await client.query("INSERT INTO audit_events(store_id,user_id,device_id,event,details,received_at) SELECT $1,$2,$3,'ledger_'||kind,jsonb_build_object('commandId',id,'entryId',id,'memberId',member_id),at FROM pg_temp.refqa_entries",[storeId,actorId,deviceId]);
   await client.query("INSERT INTO store_changes(store_id,cursor,entity_type,entity_id,change_type,recorded_at) " +
     "SELECT $1::uuid,cursor-1,'ledger',id,'upsert',at FROM pg_temp.refqa_entries UNION ALL SELECT $1::uuid,cursor,'member',member_id,'upsert',at FROM pg_temp.refqa_entries",[storeId]);
   await client.query('INSERT INTO store_change_heads(store_id,head) VALUES($1,$2)',[storeId,head]);
   const { rows:[row] } = await client.query('SELECT (SELECT count(*)::int FROM member_accounts WHERE store_id=$1) AS members,' +
     '(SELECT count(*)::int FROM ledger_entries WHERE store_id=$1) AS entries,(SELECT count(*)::int FROM ledger_command_receipts WHERE store_id=$1) AS receipts,' +
+    '(SELECT count(*)::int FROM financial_intents WHERE store_id=$1) AS intents,' +
     '(SELECT count(*)::int FROM store_changes WHERE store_id=$1) AS changes,(SELECT count(*)::int FROM audit_events WHERE store_id=$1) AS audits,' +
     '(SELECT sum(balance_cents)::text FROM member_accounts WHERE store_id=$1) AS net',[storeId]);
-  requireThat(row.members===members && row.entries===total && row.receipts===total && row.changes===head && row.audits===total+members && row.net===String((paid-25)*total/2),'FIXTURE_TOTAL_MISMATCH');
+  requireThat(row.members===members && row.entries===total && row.receipts===total && row.intents===total && row.changes===head && row.audits===total+members && row.net===String((paid-25)*total/2),'FIXTURE_TOTAL_MISMATCH');
   return row;
 }
 
@@ -112,7 +120,6 @@ async function main() {
     await client.query('LOCK TABLE public.stores IN SHARE ROW EXCLUSIVE MODE');
     const {rows:[state]} = await client.query('SELECT EXISTS(SELECT 1 FROM public.stores) OR EXISTS(SELECT 1 FROM public.releases) AS in_use');
     requireThat(!state.in_use,'FIXTURE_DB_NOT_EMPTY');
-    await client.query('CREATE TEMP TABLE refqa_entries(id text,member_id text,version integer,kind text,delta integer,before_cents integer,after_cents integer,paid integer,at timestamptz,cursor bigint) ON COMMIT DROP');
     for (let index=1; index<=sizing.stores; index++) {
       const storeKey = pad(index,2), prefix = 'refqa-' + tag + '-' + storeKey;
       stage = 'store-' + storeKey;
@@ -133,7 +140,7 @@ async function main() {
       stores.push({storeKey,storeId,...book,paidPerRechargeCents:String(paid),balancePerMemberCents:String((paid-25)*sizing.versions/2),...totals});
     }
     stage = 'analyze';
-    await client.query('ANALYZE member_profiles,member_accounts,ledger_entries,ledger_command_receipts,store_changes,audit_events,payment_records,consumption_items,recharge_details');
+    await client.query('ANALYZE member_profiles,member_accounts,ledger_entries,ledger_command_receipts,financial_intents,store_changes,audit_events,payment_records,consumption_items,recharge_details');
     stage = 'source';
     requireThat((await refactorSources(root)).digest===sources.digest,'FIXTURE_SOURCE_CHANGED');
     stage = 'commit'; await client.query('COMMIT'); begun = false;
@@ -146,7 +153,7 @@ async function main() {
   console.log(JSON.stringify({status:'seeded-disposable-fixture',dataset,sourceDigest:sources.digest,toolSha256,startedAt:start.toISOString(),finishedAt:new Date().toISOString(),stores,plan},null,2));
 }
 
-main().catch(error=>{
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) main().catch(error=>{
   const code = typeof error?.code === 'string' && /^[A-Z0-9_]{3,55}$/.test(error.code) ? error.code : 'FIXTURE_DRIVER_ERROR';
   console.error(JSON.stringify({status:'fixture-not-confirmed',stage,code}));
   process.exitCode=1;

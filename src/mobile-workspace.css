@@ -302,3 +302,33 @@ html.native-system-insets { --safe-top: 0px; --safe-bottom: 0px; }
   .app-shell .cashier-content { max-width: 672px; }
   .app-shell .customer-list { max-width: 100%; }
 }
+
+/* P1优化：管理常用服务按钮 */
+.manage-services-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  background: white;
+  color: #047857;
+  border: 1.5px solid #10b981;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.manage-services-btn:hover {
+  background: #f0fdf4;
+  border-color: #059669;
+}
+
+.manage-services-btn:active {
+  transform: translateY(1px);
+  background: #dcfce7;
+}
+
+.manage-services-btn svg {
+  flex-shrink: 0;
+}

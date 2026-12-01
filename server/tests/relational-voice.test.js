@@ -50,7 +50,10 @@ const dialog = async () => (await pool.query('SELECT pending FROM voice_dialogs 
 const entries = id => ledger.listLedger(identity, { memberId: id });
 async function standard(memberId, type, values) {
   const { accountVersion } = await ledger.getMember(identity, memberId);
-  return ledger.executeCommand(identity, { id: randomUUID(), storeId, ledgerEpoch: epoch, type, memberId, expectedAccountVersion: accountVersion, ...values });
+  const command = { id: randomUUID(), storeId, ledgerEpoch: epoch, type, memberId, expectedAccountVersion: accountVersion, ...values };
+  const result = await ledger.executeCommand(identity, command);
+  return result.status === 'awaiting_confirmation' ? ledger.decideCommand(identity, { action: 'confirm', command,
+    reviewVersion: result.reviewVersion, confirmationToken: result.confirmationToken }) : result;
 }
 
 function interceptedPool(intercept) {

@@ -734,7 +734,7 @@ async function dispatchRelationalVoiceDialog({ req, voice, binding, client, targ
   if (preview.askAmount || preview.askService) return askAliGenieParameter(req, 'amount', preview.askService ?
     '匹配到多个服务项目，请报本次扣款金额。' : '已找到会员' + member.name + '，请报本次' + (action === 'consume' ? '消费' : '充值') + '金额，例如一百元。');
   if (preview.businessError) return formatAliGenieResponse({ text: preview.businessError + '。', shouldEndSession: false, expectSpeech: true });
-  const { command, expectedProfileVersion, before, after, label } = preview;
+  const { command, expectedProfileVersion, before, after, label, recent, recentEntryId } = preview;
   let prompt;
   if (action === 'consume') {
     const amount = voiceYuan(command.amountCents);
@@ -746,7 +746,14 @@ async function dispatchRelationalVoiceDialog({ req, voice, binding, client, targ
     prompt = '即将为会员' + member.name + '实充 ' + actual + ' 元' + (command.giftCents === '0' ? '' : '，赠送 ' + gift + ' 元，合计到账 ' +
       voiceYuan(BigInt(command.actualPayCents) + BigInt(command.giftCents)) + ' 元') + '，到账后卡内余额为 ' + voiceYuan(after) + ' 元，请问确认充值吗？';
   }
-  const saved = await sessionStore.set(req.sessionId, { action, command, expectedProfileVersion, memberName: member.name, expiresAt: Date.now() + SESSION_TTL_MS });
+  if (recent?.length) {
+    const latest = recent[0], at = new Date(latest.occurredAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
+    prompt = '请留意，这位会员在' + at + '由' + latest.operator + (action === 'consume' ? '扣款' : '充值实收') +
+      voiceYuan(action === 'consume' ? -BigInt(latest.deltaCents) : latest.actualPayCents) + '元' +
+      (latest.reversed ? '，该笔已冲正' : '') + '。本次尚未记账，请确认是另一笔真实' + (action === 'consume' ? '消费' : '收款') + '。' + prompt;
+  }
+  const saved = await sessionStore.set(req.sessionId, { action, command, expectedProfileVersion, recentEntryId,
+    memberName: member.name, expiresAt: Date.now() + SESSION_TTL_MS });
   if (!saved) return formatAliGenieResponse({ text: '本次指令缺少新的可核验确认信息，请重新打开语音技能并说完整的指令。' });
   return formatAliGenieResponse({ text: prompt, shouldEndSession: false, expectSpeech: true, directive: makeConfirmDirective() });
 }

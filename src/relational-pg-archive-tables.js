@@ -11,6 +11,8 @@ export const PG_BACKUP_TABLES = {
     service_catalog: ['version'], store_recharge_settings: ['updated_at']
   }[table] ?? [])]])),
   ledger_command_receipts: ['store_id', 'command_id', 'ledger_epoch', 'actor_id', 'device_id', 'request_hash', 'command_type', 'result', 'created_at'],
+  financial_intents: ['store_id', 'command_id', 'ledger_epoch', 'actor_id', 'device_id', 'request_hash', 'command', 'status',
+    'version', 'review', 'token_hash', 'token_expires_at', 'linked_entry_id', 'failure', 'created_at', 'expires_at', 'updated_at'],
   application_task_receipts: ['store_id', 'task_id', 'ledger_epoch', 'actor_id', 'device_id', 'request_hash', 'task_type', 'entity_id', 'result', 'completed_at'],
   ...BATCH_TABLES,
   store_change_heads: ['store_id', 'head'],

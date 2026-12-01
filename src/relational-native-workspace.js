@@ -21,7 +21,8 @@ const readers = new Set(['listMembers', 'findActiveNames', 'getMember', 'getMemb
 export function createNativeWorkspace(session, { openDriver = openAndroidSqlite, storage = globalThis.localStorage, id = () => crypto.randomUUID() } = {}) {
   const auth = session.state;
   const state = reactive({ book: null, status: 'idle', error: '', pending: null, pendingError: '', busy: false, revision: 0,
-    replicaReady: false, pendingCount: 0, pendingRows: [], syncStatus: 'idle', syncError: '', blockedEpoch: false, rebuildTarget: null });
+    replicaReady: false, pendingCount: 0, pendingRows: [], syncStatus: 'idle', syncError: '', blockedEpoch: false, rebuildTarget: null,
+    financialRows: [], financialReview: null, financialError: '', financialMessage: '' });
   let repository, opening, reopening, connecting, refreshing, rebuilding, rebuildController, closed = false, connectionVersion = 0;
   const locks = new Map();
   const entitles = feature => allowsFeature(auth.deviceAccess.features, feature);
@@ -46,7 +47,12 @@ export function createNativeWorkspace(session, { openDriver = openAndroidSqlite,
     const result = (locks.get(key) ?? Promise.resolve()).catch(() => {}).then(action); locks.set(key, result);
     return result.finally(() => { if (locks.get(key) === result) locks.delete(key); });
   }
-  const online = createOnlineLedgerWrites({ remote: session.remote, storage, getScope, lock, id });
+  const online = createOnlineLedgerWrites({ remote: session.remote, storage, getScope, lock, id,
+    financialChanged, financialReviewed: value => { state.financialReview = value; } });
+  function financialChanged() {
+    try { state.financialRows = online.financial.list(); state.financialError = ''; }
+    catch (error) { state.financialError = error.message; }
+  }
   function readLocal(scope) {
     const raw = storage.getItem(localKey(scope)); if (raw === null) return null;
     try {
@@ -72,6 +78,7 @@ export function createNativeWorkspace(session, { openDriver = openAndroidSqlite,
     try {
       const scope = getScope(), local = scope && readLocal(scope);
       state.pending = local ? { ...local, local: true, generationChanged: local.ledgerEpoch !== scope.ledgerEpoch } : online.pending() || (scope && foreignLocal(scope));
+      financialChanged();
     } catch (error) { state.pending = null; state.pendingError = error.message; }
   }
   async function useRepository() {
@@ -105,6 +112,7 @@ export function createNativeWorkspace(session, { openDriver = openAndroidSqlite,
     connectionVersion++; state.book = null; state.status = 'idle'; state.error = ''; state.busy = false;
     state.replicaReady = false; state.pendingCount = 0; state.pendingRows = []; state.syncStatus = 'idle'; state.syncError = '';
     state.blockedEpoch = false; state.rebuildTarget = null;
+    state.financialRows = []; state.financialReview = null; state.financialMessage = '';
     pendingChanged();
   }
   async function updateReplica(scope, generation) {
@@ -143,6 +151,7 @@ export function createNativeWorkspace(session, { openDriver = openAndroidSqlite,
         else state.replicaReady = true;
         if (!live()) return;
         state.status = 'ready'; state.revision++; pendingChanged();
+        if (db.mode === 'cloud' && auth.online) void online.financial.refresh().catch(error => { if (live()) state.financialError = error.message; });
       } catch (error) {
         if (live()) { state.book = null; state.status = 'error'; state.error = error.message; }
       }
@@ -179,8 +188,8 @@ export function createNativeWorkspace(session, { openDriver = openAndroidSqlite,
     const result = await exact(async (current, generation) => {
       const cloud = auth.binding.mode === 'cloud';
       if (!state.replicaReady || state.blockedEpoch) throw fail('先核对账本归属和同步进度', 'REPLICA_NOT_READY');
-      if (kind === 'task' && cloud) {
-        if (!auth.online) throw fail('云端资料和配置需要联网确认', 'ONLINE_REQUIRED');
+      if (cloud) {
+        if (!auth.online) throw fail('云账本记账需要联网确认，断网时可查看已同步资料', 'ONLINE_REQUIRED');
         return online.submit(kind, draft, current);
       }
       const input = (kind === 'command' ? validateFinancialCommand : taskRequest)({ ...draft, ...current, id: id() });
@@ -198,7 +207,7 @@ export function createNativeWorkspace(session, { openDriver = openAndroidSqlite,
     }, scope);
     if (auth.binding?.mode === 'cloud') {
       if (getScope()) await updateReplica(getScope(), auth.generation).catch(() => {});
-      if (auth.online) void sync();
+      if (auth.online) await sync();
     }
     check(scope);
     return result;
@@ -409,6 +418,18 @@ export function createNativeWorkspace(session, { openDriver = openAndroidSqlite,
     rebuildController?.abort(); clear(); if (actor()) void connect().then(() => sync());
   }, { flush: 'post' });
   return { state, storage, lock, batch, getScope, connect, read, submit, retryPending,
+    financial: {
+      refresh: () => online.financial.refresh(),
+      dismiss: id => online.financial.dismiss(id),
+      link: (id, entryId) => exact(() => online.financial.link(id, entryId), undefined, { allowUnknown: true }),
+      closeReview: () => { state.financialReview = null; },
+      ...Object.fromEntries(['query', 'retry', 'review', 'confirm', 'cancel'].map(action => [action, id => exact(async () => {
+        const value = await online.financial[action](id);
+        if (value?.entryId || value?.status && value.status !== 'awaiting_confirmation') state.financialReview = null;
+        if (value?.entryId && auth.online) await sync();
+        return value;
+      }, undefined, { allowUnknown: true })]))
+    },
     reviewOpenings: (input, scope) => exact(async () => (await useRepository()).previewOpeningImport(input), scope),
     importOpenings: (input, scope) => exact(async () => (await useRepository()).importOpeningBalances(input), scope),
     get mode() { return auth.binding?.mode; },

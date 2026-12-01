@@ -84,7 +84,10 @@ test('owner rebuilds an expired incremental cursor from a complete confirmed sna
 test('cross-generation rebuild never sends old money; only a verified original document and explicit disposition release its fence', async t => {
   const f = await fixture(t); let { session, workspace } = await f.open(username);
   f.online(false); await session.heartbeat();
-  const old = await workspace.submit('command', { type: 'consume', memberId, expectedAccountVersion: '0', amountCents: '250' }, workspace.getScope());
+  // Inject an unresolved replica row below the public workspace to exercise
+  // recovery fences. Cloud UI submissions cannot create local financial rows.
+  await assert.rejects(workspace.submit('command', { type: 'consume', memberId, expectedAccountVersion: '0', amountCents: '250' }, workspace.getScope()), { code: 'ONLINE_REQUIRED' });
+  const old = await workspace.repository.executeCommand({ ...workspace.getScope(), id: randomUUID(), type: 'consume', memberId, expectedAccountVersion: '0', amountCents: '250' });
   assert.equal(old.balanceAfterCents, '750');
   const nextEpoch = randomUUID();
   await f.setEpoch(nextEpoch);
@@ -157,7 +160,7 @@ test('cancellation and a failed SQLite commit preserve the existing replica, cur
 test('a second cloud generation after the snapshot has streamed discards the replacement and retains original evidence', async t => {
   const f = await fixture(t); let { session, workspace } = await f.open(username);
   f.online(false); await session.heartbeat();
-  const original = await workspace.submit('command', { type: 'consume', memberId, expectedAccountVersion: '0', amountCents: '40' }, workspace.getScope());
+  const original = await workspace.repository.executeCommand({ ...workspace.getScope(), id: randomUUID(), type: 'consume', memberId, expectedAccountVersion: '0', amountCents: '40' });
   const oldState = await workspace.repository.syncState(), plannedEpoch = randomUUID(), latestEpoch = randomUUID();
   await f.setEpoch(plannedEpoch);
   f.online(true); await session.heartbeat(); await workspace.sync();
@@ -178,11 +181,11 @@ test('a second cloud generation after the snapshot has streamed discards the rep
 test('a missing same-generation receipt or a cursor ahead of cloud cannot authorize discarding a pending command', async t => {
   const f = await fixture(t), { session, workspace } = await f.open(username);
   f.online(false); await session.heartbeat();
-  const original = await workspace.submit('command', { type: 'consume', memberId, expectedAccountVersion: '0', amountCents: '125' }, workspace.getScope());
+  const original = await workspace.repository.executeCommand({ ...workspace.getScope(), id: randomUUID(), type: 'consume', memberId, expectedAccountVersion: '0', amountCents: '125' });
   await f.trade({ type: 'recharge', expectedAccountVersion: '0', actualPayCents: '50' });
   f.online(true); await session.heartbeat(); await workspace.sync();
   assert.equal(workspace.state.syncStatus, 'conflict');
-  assert.deepEqual(await workspace.inspectOriginal(original.commandId), { status: 'not-found', commandId: original.commandId });
+  await assert.rejects(workspace.inspectOriginal(original.commandId), { code: 'RECEIPT_MISMATCH' });
   await f.db.pool.query('UPDATE store_change_heads SET head=0 WHERE store_id=$1', [f.storeId]);
   const before = await workspace.repository.syncState();
   await workspace.sync(); assert.equal(workspace.state.syncError, 'CURSOR_AHEAD');

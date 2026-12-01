@@ -63,7 +63,9 @@ async function timed(c,kind) {
   try {
     if (kind==='write') {
       const command = {id:randomUUID(),storeId:c.storeId,ledgerEpoch:c.ledgerEpoch,type:'recharge',memberId:c.memberId,expectedAccountVersion:String(c.version),actualPayCents:'2'};
-      const r = await http(c,'/api/v2/commands',command);
+      let r = await http(c,'/api/v2/commands',command);
+      if (r.status === 'awaiting_confirmation') r = await http(c,'/api/v2/command-intents/'+command.id+'/confirm',{
+        command,reviewVersion:r.reviewVersion,confirmationToken:r.confirmationToken });
       assert.deepEqual([r.entryId,r.memberId,r.deltaCents,r.balanceAfterCents,r.accountVersion],[command.id,c.memberId,'2',String(versions*50+2*(c.version+1-versions)),String(c.version+1)]);
       c.version++; writes++;
     } else if (kind==='sync') {

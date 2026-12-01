@@ -2,16 +2,17 @@ import { reactive, watch } from 'vue';
 import { createRelationalRemote } from './relational-remote.js';
 import { createOnlineLedgerWrites } from './relational-online-writes.js';
 import { requireLedgerEpoch } from './ledger-epoch.js';
+import { versionOf } from './relational-contract.js';
 
 const lostContext = () => Object.assign(new Error('登录身份已变化，请重新打开页面核对'), { code: 'AUTH_CONTEXT_CHANGED' });
 const sameActor = (a, b) => a && b && a.storeId === b.storeId && a.actorId === b.actorId && a.deviceId === b.deviceId;
 
-// An online page holds a single account/device/generation and bounded query
-// results. It never materializes a store snapshot or exposes a synchronous DB.
+// Bounded page results belong to one account/device/generation.
 export function createOnlineWorkspace(api, { eventTarget = globalThis.window } = {}) {
   const remote = createRelationalRemote({ request: (...args) => api.request(...args) });
-  const state = reactive({ book: null, status: 'idle', error: '', pending: null, pendingError: '', busy: false, revision: 0 });
-  let generation = 0, connectSequence = 0, disposed = false;
+  const state = reactive({ book: null, status: 'idle', error: '', pending: null, pendingError: '', busy: false, revision: 0,
+    financialRows: [], financialReview: null, financialError: '', financialMessage: '' });
+  let generation = 0, connectSequence = 0, disposed = false, observedHead = null;
   function actor() {
     const user = api.user.value;
     return user && !api.isLocked.value && !disposed ? { storeId: user.storeId, actorId: user.id, deviceId: api.deviceId } : null;
@@ -20,14 +21,20 @@ export function createOnlineWorkspace(api, { eventTarget = globalThis.window } =
     const current = actor(), book = state.book;
     return book && sameActor(current, book) ? { ...current, ledgerEpoch: book.ledgerEpoch } : null;
   }
-  const writes = createOnlineLedgerWrites({ remote, storage: api.storage, getScope, lock: (...args) => api.lock(...args) });
+  const writes = createOnlineLedgerWrites({ remote, storage: api.storage, getScope, lock: (...args) => api.lock(...args),
+    financialChanged: financialChanged, financialReviewed: value => { state.financialReview = value; } });
+  function financialChanged() {
+    try { state.financialRows = writes.financial.list(); state.financialError = ''; }
+    catch (error) { state.financialError = error.message; }
+  }
   function pendingChanged() {
     state.pendingError = '';
-    try { state.pending = writes.pending(); }
+    try { state.pending = writes.pending(); financialChanged(); }
     catch (error) { state.pending = null; state.pendingError = error.message; }
   }
   function invalidate() {
-    generation++; state.book = null; state.status = 'idle'; state.error = ''; state.busy = false; pendingChanged();
+    generation++; observedHead = null; state.book = null; state.status = 'idle'; state.error = ''; state.busy = false;
+    state.financialRows = []; state.financialReview = null; state.financialMessage = ''; pendingChanged();
   }
   function check(original, started) {
     const current = getScope();
@@ -51,6 +58,7 @@ export function createOnlineWorkspace(api, { eventTarget = globalThis.window } =
       if (state.book?.ledgerEpoch !== book.ledgerEpoch) { generation++; state.busy = false; }
       state.book = { ...current, ledgerEpoch: book.ledgerEpoch }; state.revision++;
       state.status = 'ready'; pendingChanged();
+      void refreshFinancial();
     } catch (error) {
       if (started === generation && sequence === connectSequence) {
         invalidate(); state.status = 'error'; state.error = error.message;
@@ -81,9 +89,37 @@ export function createOnlineWorkspace(api, { eventTarget = globalThis.window } =
     } catch (error) { needsHandshake(error, started); throw error; }
     finally { if (started === generation) { state.busy = false; pendingChanged(); } }
   }
+  let refreshingFinancial;
+  async function refreshFinancial() {
+    if (!getScope() || disposed) return;
+    const scope = getScope(), started = generation;
+    if (refreshingFinancial?.generation === started) return refreshingFinancial.promise;
+    const refresh = { generation: started };
+    refresh.promise = (async () => {
+      const [pending, changes] = await Promise.allSettled([writes.financial.refresh(),
+        remote.changes({ ledgerEpoch: scope.ledgerEpoch, after: observedHead ?? '0', limit: 1 })]);
+      check(scope, started);
+      if (changes.status === 'rejected') throw changes.reason;
+      const page = changes.value;
+      requireLedgerEpoch(scope.ledgerEpoch, page.ledgerEpoch); versionOf(page.head);
+      if (page.storeId !== scope.storeId) throw lostContext();
+      if ((observedHead ?? '0') !== page.head) state.revision++;
+      observedHead = page.head;
+      if (pending.status === 'rejected') throw pending.reason;
+    })().catch(error => {
+      needsHandshake(error, started);
+      if (started === generation && sameActor(scope, getScope())) state.financialError = error.message;
+    }).finally(() => { if (refreshingFinancial === refresh) refreshingFinancial = null; });
+    refreshingFinancial = refresh;
+    return refresh.promise;
+  }
+  const refreshWhenVisible = () => { if (globalThis.document?.visibilityState !== 'hidden') void refreshFinancial(); };
+  const financialTimer = setInterval(refreshWhenVisible, 60000);
+  financialTimer.unref?.();
+  eventTarget?.addEventListener('focus', refreshWhenVisible);
   const sessionKey = () => JSON.stringify([actor(), api.user.value?.role ?? null, api.generation]);
   const stopSession = watch(sessionKey, () => { invalidate(); if (actor()) void connect(); }, { flush: 'post' });
-  const storageChanged = event => { if (event.key === null || event.key?.startsWith('hairstudio_v2_pending:')) pendingChanged(); };
+  const storageChanged = event => { if (event.key === null || event.key?.startsWith('hairstudio_v2_pending:') || event.key?.startsWith('hairstudio_financial:')) pendingChanged(); };
   eventTarget?.addEventListener('storage', storageChanged);
   const batch = { listBatches: input => read('listBatches', input) };
   for (const method of ['captureBatch', 'getBatch', 'controlBatch', 'getBatchItem', 'executeBatchItem', 'executeBatchItems']) {
@@ -97,6 +133,17 @@ export function createOnlineWorkspace(api, { eventTarget = globalThis.window } =
     state, remote, getScope, connect, read, batch, mode: 'online', storage: api.storage, lock: (...args) => api.lock(...args),
     submit: (kind, draft, scope) => exact(() => writes.submit(kind, draft, scope), scope),
     retryPending: () => exact(writes.retry),
+    financial: {
+      refresh: refreshFinancial,
+      dismiss: id => writes.financial.dismiss(id),
+      link: (id, entryId) => exact(() => writes.financial.link(id, entryId)),
+      closeReview: () => { state.financialReview = null; },
+      ...Object.fromEntries(['query', 'retry', 'review', 'confirm', 'cancel'].map(action => [action, id => exact(async () => {
+        const value = await writes.financial[action](id);
+        if (value?.entryId || value?.status && value.status !== 'awaiting_confirmation') state.financialReview = null;
+        return value;
+      })]))
+    },
     acknowledgeRejected: id => exact(() => writes.acknowledgeRejected(id)),
     archiveObsolete: (id, target, save) => {
       const scope = getScope(), started = generation;
@@ -107,6 +154,7 @@ export function createOnlineWorkspace(api, { eventTarget = globalThis.window } =
       if (state.pending || state.pendingError) throw new Error('请先核对原操作结果');
       return remote.importOpeningBalances(input);
     }, scope),
-    dispose() { disposed = true; stopSession(); eventTarget?.removeEventListener('storage', storageChanged); invalidate(); }
+    dispose() { disposed = true; clearInterval(financialTimer); stopSession(); eventTarget?.removeEventListener('storage', storageChanged);
+      eventTarget?.removeEventListener('focus', refreshWhenVisible); invalidate(); }
   };
 }

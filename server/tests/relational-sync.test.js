@@ -79,13 +79,13 @@ test('offline reversal reactivates an archived member, then confirms and synchro
   assert.equal(remote.version, '2');
 });
 
-test('remote account change retains the offline command and balance as a conflict instead of reapplying it', async t => {
+test('a manually injected speculative replica row cannot replace its local balance with a different authoritative receipt', async t => {
   const f = await setup(t), sync = createRelationalSync({ repository: f.repository, remote: f.remote }); await sync.sync();
   const local = { id: randomUUID(), ledgerEpoch: f.ledgerEpoch, type: 'consume', memberId: 'member-1', expectedAccountVersion: '0', amountCents: '100' };
   await f.repository.executeCommand(local);
   await f.ledger.executeCommand(f.identity, { id: randomUUID(), ledgerEpoch: f.ledgerEpoch, storeId: f.storeId, type: 'recharge', memberId: 'member-1', expectedAccountVersion: '0', actualPayCents: '100' });
-  const state = await sync.sync(); assert.equal(state.status, 'conflict'); assert.equal(state.errorCode, 'ACCOUNT_VERSION_CHANGED');
-  assert.equal((await f.repository.getMember('member-1')).balanceCents, '900'); assert.equal((await f.ledger.getMember(f.identity, 'member-1')).balanceCents, '1100');
+  const state = await sync.sync(); assert.equal(state.status, 'conflict'); assert.equal(state.errorCode, 'RECEIPT_MISMATCH');
+  assert.equal((await f.repository.getMember('member-1')).balanceCents, '900'); assert.equal((await f.ledger.getMember(f.identity, 'member-1')).balanceCents, '1000');
   assert.equal((await f.repository.pendingCommands())[0].command.id, local.id);
   assert.equal((await sync.sync()).status, 'conflict');
 });
@@ -151,7 +151,9 @@ test('configuration changes keep offline originals as a conflict and never reint
   await f.repository.executeCommand(request);
   await f.ledger.updateConfiguration(f.identity, { expectedVersion: '0', services: [], rechargePlans: [], rechargeSettings: { giftEnabled: true, giftRateBasisPoints: 2000 } }, { id: randomUUID(), ledgerEpoch: f.ledgerEpoch, storeId: f.identity.store_id });
   const result = await createRelationalSync({ repository: f.repository, remote: f.remote }).sync();
-  assert.equal(result.status, 'conflict'); assert.equal(result.errorCode, 'CONFIGURATION_VERSION_CHANGED');
+  assert.equal(result.status, 'conflict'); assert.equal(result.errorCode, 'RECEIPT_MISMATCH');
+  const rejected = await f.ledger.getCommandIntent(f.identity, request.id, { ledgerEpoch: f.ledgerEpoch });
+  assert.equal(rejected.status, 'rejected'); assert.equal(rejected.failure.code, 'CONFIGURATION_VERSION_CHANGED');
   assert.equal((await f.repository.pendingCommands())[0].command.id, request.id);
   assert.equal((await f.repository.getMember('member-1')).balanceCents, '1100'); assert.equal((await f.ledger.getMember(f.identity, 'member-1')).balanceCents, '1000');
 });

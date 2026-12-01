@@ -4,7 +4,8 @@ import { canonicalJSON } from '../src/canonical-json.js';
 import { DATA_LIMITS, assertJsonBudget } from '../src/data-limits.js';
 import { BACKUP_TABLES, backupEnsure as ensure, backupTime, validateBackupRow, validateBackupTables } from '../src/relational-backup-rows.js';
 import { ledgerEpochOf, requireLedgerEpoch } from '../src/ledger-epoch.js';
-import { COMMAND_ID, versionOf } from '../src/relational-contract.js';
+import { COMMAND_ID, versionOf, validateFinancialCommand } from '../src/relational-contract.js';
+import { verifyFinancialReceipt } from '../src/financial-command-result.js';
 import { requireFeature } from './entitlements.js';
 import { ApiError, digest } from './security.js';
 import { BATCH_TABLES, batchCaptureChecks, nullableBatchColumn } from '../src/relational-batches.js';
@@ -16,12 +17,14 @@ const keys = {
   actors: ['id'], member_profiles: ['id'], member_tags: ['member_id', 'tag'], member_accounts: ['member_id'],
   account_opening_batches: ['batch_id'], account_openings: ['member_id'], ledger_entries: ['entry_id'], ledger_reversals: ['original_entry_id'],
   service_catalog: ['id'], recharge_plan_items: ['id'], store_recharge_settings: ['store_id'], consumption_items: ['entry_id', 'position'],
-  payment_records: ['entry_id', 'position'], recharge_details: ['entry_id'], ledger_command_receipts: ['command_id'],
+  payment_records: ['entry_id', 'position'], recharge_details: ['entry_id'], ledger_command_receipts: ['command_id'], financial_intents: ['command_id'],
   application_task_receipts: ['task_id'], application_batches: ['batch_id'], application_batch_items: ['task_id'], application_batch_tags: ['task_id', 'position'], application_batch_controls: ['batch_id'], store_change_heads: ['store_id'], store_changes: ['cursor'], audit_events: ['event_id'], ledger_restore_receipts: ['task_id']
 };
 const auditFields = {
   member_created: ['memberId'], member_updated: ['memberId'], member_archived: ['memberId'], member_reactivated: ['memberId'],
   ledger_recharge: ['commandId', 'memberId', 'entryId'], ledger_consume: ['commandId', 'memberId', 'entryId'], ledger_reversal: ['commandId', 'memberId', 'entryId'],
+  command_reviewed: ['commandId', 'memberId'], command_cancelled: ['commandId', 'memberId'], command_rejected: ['commandId', 'memberId'],
+  command_linked: ['commandId', 'memberId', 'entryId'],
   task_completed: ['taskId', 'type'], account_opening_imported: ['batchId', 'sourceDigest', 'memberCount', 'netBalanceCents'],
   configuration_updated: ['version', 'serviceCount', 'planCount'],
   batch_captured: ['batchId', 'itemCount'], batch_controlled: ['batchId', 'state', 'version'],
@@ -91,7 +94,7 @@ export function logicalTables(tables) {
 export function validatePostgresBackup(input, storeId) {
   assertJsonBudget(input, DATA_LIMITS.restoreBytes, DATA_LIMITS.operationBytes);
   ensure(shape(input, ['format', 'formatVersion', 'schemaVersion', 'storeId', 'ledgerEpoch', 'exportedAt', 'tables', 'digest']) &&
-    input.format === 'member-relational-postgres' && input.formatVersion === 2 && input.schemaVersion === 2 && input.storeId === storeId && backupTime(input.exportedAt), '云端备份格式或门店归属不匹配');
+    input.format === 'member-relational-postgres' && input.formatVersion === 3 && input.schemaVersion === 3 && input.storeId === storeId && backupTime(input.exportedAt), '云端备份格式或门店归属不匹配');
   ledgerEpochOf(input.ledgerEpoch);
   const { digest: checksum, ...payload } = input;
   ensure(/^[a-f0-9]{64}$/.test(checksum) && digest(canonicalJSON(payload)) === checksum, '云端备份摘要不匹配');
@@ -119,6 +122,24 @@ export function validatePostgresBackup(input, storeId) {
   const changes = [...t.store_changes].sort((a, b) => BigInt(a.cursor) < BigInt(b.cursor) ? -1 : 1);
   ensure(head === String(changes.length), '同步水位或变更不完整');
   const members = unique(t.member_profiles, 'id'), entries = unique(t.ledger_entries, 'entry_id');
+  const financialReceipts = unique(t.ledger_command_receipts, 'command_id');
+  const intents = unique(t.financial_intents, 'command_id');
+  ensure(t.financial_intents.filter(row => row.status === 'committed').length === financialReceipts.size, '资金原单与回执数量不一致');
+  for (const row of t.financial_intents) {
+    const receipt = financialReceipts.get(row.command_id);
+    ensure(actors.has(row.actor_id), '资金原单操作人引用不完整');
+    ensure((row.status === 'committed') === Boolean(receipt), '资金意图终态与资金回执不一致');
+    if (receipt) ensure(receipt.request_hash === row.request_hash && receipt.actor_id === row.actor_id &&
+      receipt.device_id === row.device_id && receipt.ledger_epoch === row.ledger_epoch, '资金意图与回执身份不一致');
+    const command = json(row.command);
+    if (receipt) verifyFinancialReceipt(json(receipt.result), command);
+    if (row.linked_entry_id) {
+      const entry = entries.get(row.linked_entry_id);
+      ensure(row.status === 'cancelled' && entry?.member_id === command.memberId && entry.kind === command.type &&
+        (command.type === 'consume' ? entry.delta_cents === '-' + command.amountCents : command.type === 'recharge' &&
+          entry.actual_pay_cents === command.actualPayCents && entry.gift_cents === (command.giftCents ?? '0')), '人工核对关联无效');
+    }
+  }
   changes.forEach((row, index) => ensure(row.cursor === String(index + 1) &&
     (row.entity_type === 'member' && members.has(row.entity_id) && ['upsert', 'archive'].includes(row.change_type) ||
       row.entity_type === 'ledger' && entries.has(row.entity_id) && row.change_type === 'upsert' ||
@@ -137,6 +158,11 @@ export function validatePostgresBackup(input, storeId) {
     ensure(uuid(row.event_id) && COMMAND_ID.test(row.device_id), '业务审计标识无效'); const d = json(row.details);
     if (row.event.startsWith('ledger_') && row.event !== 'ledger_restored') ensure(entries.get(d.entryId)?.member_id === d.memberId && d.commandId === d.entryId, '资金审计引用无效');
     if (row.event.startsWith('member_')) ensure(members.has(d.memberId), '会员审计引用无效');
+    if (row.event.startsWith('command_')) {
+      const intent = intents.get(d.commandId);
+      ensure(intent && json(intent.command).memberId === d.memberId && intent.actor_id === row.user_id && intent.device_id === row.device_id, '原单审计引用无效');
+      if (row.event === 'command_linked') ensure(intent.linked_entry_id === d.entryId, '关联审计与原单不一致');
+    }
     if (row.event === 'task_completed') ensure(tasks.get(d.taskId)?.task_type === d.type, '任务审计引用无效');
     if (row.event === 'account_opening_imported') { const batch = batches.get(d.batchId); ensure(batch && Number.isInteger(d.memberCount) && batch.source_digest === d.sourceDigest && batch.member_count === String(d.memberCount) && batch.net_balance_cents === d.netBalanceCents, '期初审计不一致'); }
     if (row.event === 'configuration_updated') { versionOf(d.version); ensure(BigInt(d.version) <= BigInt(t.store_recharge_settings[0]?.version ?? '0') && Number.isInteger(d.serviceCount) && Number.isInteger(d.planCount), '配置审计无效'); }
@@ -157,8 +183,9 @@ export function validatePostgresRow(table, row, storeId) {
   const columns = PG_BACKUP_TABLES[table];
   ensure(columns && shape(row, columns) && row.store_id === storeId, '云端备份列或门店不匹配');
   for (const column of columns) {
-    const value = row[column]; if (value === null && (nullable.has(column) || nullableBatchColumn(table, column))) continue;
-    ensure(typeof value === 'string' && value.length <= (column === 'result' ? DATA_LIMITS.operationBytes : 8192), '云端备份值类型或长度无效');
+    const value = row[column]; if (value === null && (nullable.has(column) || nullableBatchColumn(table, column) ||
+      table === 'financial_intents' && ['review', 'token_hash', 'token_expires_at', 'linked_entry_id', 'failure'].includes(column))) continue;
+    ensure(typeof value === 'string' && value.length <= (['result', 'command', 'review'].includes(column) ? DATA_LIMITS.operationBytes : 8192), '云端备份值类型或长度无效');
     if (column.endsWith('_at')) ensure(pgTime(value), '云端备份时间须保留 UTC 微秒');
     if (booleanColumns.has(column)) ensure(['true', 'false'].includes(value), '云端布尔字段无效');
     if (column.endsWith('_epoch') || column === 'ledger_epoch') ledgerEpochOf(value);
@@ -169,6 +196,21 @@ export function validatePostgresRow(table, row, storeId) {
   if (table === 'service_catalog') versionOf(row.version);
   if (table === 'store_change_heads') versionOf(row.head);
   if (table === 'store_changes') { versionOf(row.cursor); ensure(BigInt(row.cursor) > 0n, '同步变更水位无效'); }
+  if (table === 'financial_intents') {
+    const command = validateFinancialCommand(json(row.command));
+    ensure(COMMAND_ID.test(row.command_id) && command.id === row.command_id && command.storeId === row.store_id &&
+      command.ledgerEpoch === row.ledger_epoch && (!command.actorId || command.actorId === row.actor_id) &&
+      (!command.deviceId || command.deviceId === row.device_id) && uuid(row.actor_id) && COMMAND_ID.test(row.device_id) &&
+      digest(canonicalJSON(command)) === row.request_hash &&
+      ['awaiting_confirmation', 'committed', 'cancelled', 'expired', 'rejected'].includes(row.status), '资金意图身份或状态无效');
+    versionOf(row.version); ensure(BigInt(row.version) > 0n, '资金意图版本无效');
+    if (row.token_hash !== null) ensure(row.status === 'awaiting_confirmation' && /^[a-f0-9]{64}$/.test(row.token_hash) && row.review !== null && row.token_expires_at !== null, '确认凭证状态无效');
+    if (row.review !== null) ensure(json(row.review).memberId === command.memberId && /^[a-f0-9]{64}$/.test(json(row.review).identityDigest), '核对快照会员不一致');
+    ensure(row.status !== 'awaiting_confirmation' || row.review !== null && row.token_hash !== null, '待确认原单缺少核对信息');
+    ensure((row.status === 'rejected') === (row.failure !== null), '原单拒绝状态无效');
+    if (row.failure !== null) ensure(typeof json(row.failure).code === 'string' && typeof json(row.failure).message === 'string', '原单拒绝原因无效');
+    ensure(Date.parse(row.expires_at) > Date.parse(row.created_at) && Date.parse(row.updated_at) >= Date.parse(row.created_at), '原单时间顺序无效');
+  }
 }
 
 export { keys as PG_BACKUP_KEYS, auditFields as PG_AUDIT_FIELDS, auditFilter as PG_AUDIT_FILTER, emptyTarget, summaryResult };
@@ -218,7 +260,7 @@ export function createBackupService({ withAuthorized, audit }) {
         for (const table of Object.keys(PG_BACKUP_TABLES).filter(table => table !== 'actors')) tables[table] = await selectTable(client, table, user.store_id, budget);
         const ids = new Set(); for (const rows of Object.values(tables)) for (const row of rows) for (const column of ['actor_id', 'imported_by', 'user_id']) if (row[column]) ids.add(row[column]);
         tables.actors = (await client.query("SELECT id::text,store_id::text,display_name,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS created_at FROM users WHERE store_id=$1 AND id=ANY($2::uuid[]) ORDER BY id", [user.store_id, [...ids]])).rows;
-        const payload = { format: 'member-relational-postgres', formatVersion: 2, schemaVersion: 2, storeId: user.store_id, ledgerEpoch: user.ledger_epoch, exportedAt: new Date().toISOString(), tables };
+        const payload = { format: 'member-relational-postgres', formatVersion: 3, schemaVersion: 3, storeId: user.store_id, ledgerEpoch: user.ledger_epoch, exportedAt: new Date().toISOString(), tables };
         // Leave room for the restore request wrapper, never truncate a file.
         assertJsonBudget(payload, DATA_LIMITS.restoreBytes - 4096, DATA_LIMITS.operationBytes);
         const result = { ...payload, digest: digest(canonicalJSON(payload)) }; validatePostgresBackup(result, user.store_id); return result;

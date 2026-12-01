@@ -14,7 +14,7 @@
       :cloud-online="Boolean(state.online)"
       :has-storage-error="Boolean(workspace.state.error)"
       :can-create-member="profileWritable && Boolean(workspace.state.book) && !workspace.state.busy && !workspace.state.pending && !workspace.state.pendingError"
-      :create-member-hint="!standalone && !state.online ? '登记与修改会员资料需联网。' + (feature('cashier') ? '已有会员仍可离线收银。' : '') : ''"
+      :create-member-hint="!standalone && !state.online ? '云账本记账和修改资料需联网；仍可查看已同步资料。' : ''"
       v-model:search-query="headerSearchQuery"
       @open-notices="noticesOpen = true"
       @create-member="openNewMember"
@@ -22,6 +22,7 @@
       @search="refreshSearch"
     />
 
+    <FinancialConfirmation v-if="unlocked && !standalone" :workspace="workspace" />
     <main class="cashier-content w-full max-w-4xl mx-auto space-y-3.5 flex-1 min-w-0">
       <p v-if="message || state.error" class="book-panel book-alert" role="alert">{{ message || state.error }}</p>
       <div v-if="!state.ready" class="book-panel book-stack">
@@ -45,7 +46,9 @@
         </div>
       </template>
       <template v-else>
-        <NoticeCenter v-if="noticesOpen" :items="notices.items.value" @back="noticesOpen = false" @navigate="noticeAction" @act="noticeReceipt" />
+        <NoticeCenter v-if="noticesOpen" :items="notices.items.value" @back="noticesOpen = false" @navigate="noticeAction" @act="noticeReceipt">
+          <FinancialPendingList v-if="!standalone" :workspace="workspace" @view-ledger="viewFinancialLedger" />
+        </NoticeCenter>
         <NoticeTicker v-else :items="notices.headerItems.value" @open="noticesOpen = true" />
         <div v-show="!noticesOpen" class="book-stack">
           <RelationalWorkbench ref="workbench" :workspace="workspace" :identity="identity" :owner="owner" :writable="canWrite"
@@ -115,7 +118,9 @@ import { allowsFeature } from './license-policy.js';
 import { announceRelationalSale, businessDays, displayCents, todayBusiness } from './relational-presentation.js';
 import { useNotices } from './composables/useNotices.js';
 import { useAppUpdate } from './composables/useAppUpdate.js';
-import { systemNotices } from './notices.js';
+import { systemNotices, financialNotices } from './notices.js';
+import FinancialConfirmation from './components/FinancialConfirmation.vue';
+import FinancialPendingList from './components/FinancialPendingList.vue';
 import { VoicePlayer } from './voice-player.js';
 import AppHeader from './components/AppHeader.vue';
 import ConfirmModal from './components/ConfirmModal.vue';
@@ -137,7 +142,7 @@ const connectionLabel = computed(() => state.user ? state.user.displayName + ' �
   (!state.deviceAccess.allowed ? '授权待核验' : standalone.value ? '独立离线' : state.online ? '云端已连接' : '离线可用') : standalone.value ? '本地账号' : '门店账号');
 const unlocked = computed(() => Boolean(state.user && state.deviceAccess.allowed));
 const owner = computed(() => state.user?.role === 'owner');
-const canWrite = computed(() => unlocked.value && state.user?.role !== 'viewer' && workspace.state.replicaReady && !workspace.state.blockedEpoch && !state.busy);
+const canWrite = computed(() => unlocked.value && state.user?.role !== 'viewer' && workspace.state.replicaReady && !workspace.state.blockedEpoch && !state.busy && (standalone.value || state.online));
 const profileWritable = computed(() => canWrite.value && (standalone.value || state.online));
 const identity = computed(() => JSON.stringify([state.user?.storeId, state.user?.id, state.generation]));
 const feature = name => allowsFeature(state.deviceAccess.features, name);
@@ -161,9 +166,9 @@ const noticeState = computed(() => ({ ...state, locked: !unlocked.value,
   status: workspace.state.blockedEpoch || workspace.state.syncStatus === 'conflict' ? 'conflict' : '',
   pendingCount: workspace.state.pendingCount, syncStatus: workspace.state.syncStatus }));
 const balances = shallowRef(null);
-const systemItems = computed(() => systemNotices({ state: noticeState.value, storageError: workspace.state.error,
+const systemItems = computed(() => [...financialNotices(workspace.state.financialRows), ...systemNotices({ state: noticeState.value, storageError: workspace.state.error,
   relationalBalances: balances.value, debtVersion: JSON.stringify([workspace.state.book?.ledgerEpoch, balances.value?.debtCount, balances.value?.debtCents]),
-  availableUpdate: updateCheck.availableUpdate.value }));
+  availableUpdate: updateCheck.availableUpdate.value })]);
 const notices = useNotices({ state: noticeState, systemItems, ledgerReady: computed(() => Boolean(balances.value)) });
 watch([identity, unlocked], () => { voice.stop(); password.value = ''; balances.value = null; noticesOpen.value = false; finishConfirm(false); });
 watch(identity, () => { memberSearchQuery.value = ''; ledgerSearchQuery.value = ''; headerCustomerFilter.value = 'all'; headerFilterOpen.value = false; });
@@ -175,12 +180,14 @@ watch(() => [workspace.state.revision, identity.value, unlocked.value, feature('
 });
 function noticeReceipt(item, action) { try { notices.act(item, action); } catch { message.value = '本机未能保存提醒状态'; } }
 function noticeAction(action) {
+  if (action === 'financial') { noticesOpen.value = true; return; }
   noticesOpen.value = false;
   if (action === 'update') openUpdate();
   else if (action === 'debt') workbench.value?.openMembers('debt');
   else if (action === 'backup-files' && standalone.value) workbench.value?.openBackup();
   else workbench.value?.openAccount();
 }
+function viewFinancialLedger(memberId, memberName) { noticesOpen.value = false; workbench.value?.openHistory(memberId, memberName); }
 function finishConfirm(accept) { const ask = confirmation.value; confirmation.value = null; ask?.resolve(accept); }
 function openUpdate() { workbench.value?.openUpdate(); autoStartDownload.value = true; }
 function openNewMember() { workbench.value?.openCreateMember(); }
@@ -215,6 +222,7 @@ async function resume() {
     try {
       if (unlocked.value && !workspace.state.book && workspace.state.status !== 'loading') await workspace.connect();
       await workspace.sync();
+      if (unlocked.value && !standalone.value && state.online && workspace.state.book) await workspace.financial.refresh();
     } catch {}
   })().finally(() => { reconnecting = null; });
   return reconnecting;
@@ -230,6 +238,7 @@ async function start() {
 function onOffline() { void session.heartbeat().catch(() => {}); voice.stop(); }
 function onForeground() { foregroundToken.value++; void resume().then(updateCheck.checkOnOpen); }
 function closeTop() {
+  if (workspace.state.financialReview) { if (!workspace.state.busy) workspace.financial.closeReview(); return true; }
   if (confirmation.value) { finishConfirm(false); return true; }
   if (headerFilterOpen.value) {
     headerFilterOpen.value = false;

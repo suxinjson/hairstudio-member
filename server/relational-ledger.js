@@ -17,6 +17,8 @@ import { REPLICA_FORMAT, REPLICA_TABLES, validateReplicaRow } from '../src/relat
 import { createBatchService } from './relational-batches.js';
 import { openingPayload, openingSummary, checkOpeningScope } from '../src/relational-opening-contract.js';
 import { memberTotalFields, memberTotals } from '../src/relational-member-totals.js';
+import { lockFinancialIntent, captureFinancialIntent, financialIntentResult, finishFinancialIntent,
+  recentFinancialEntries, issueFinancialReview, reviewFingerprint } from './financial-intents.js';
 
 const ID = /^[a-zA-Z0-9_-]{1,128}$/;
 const COMMAND_ID = /^[a-zA-Z0-9-]{16,80}$/;
@@ -127,7 +129,7 @@ export function createRelationalLedger({ withAuthorized, audit }) {
     const { rows: [account] } = await client.query('SELECT member_id,balance_cents,version FROM member_accounts WHERE store_id=$1 AND member_id=$2 FOR UPDATE', [storeId, memberId]);
     if (!account && voicePreview) throw new VoicePreviewStale('会员已变化，请重新发起操作并确认');
     if (!account) throw new ApiError(404, '会员不存在', 'WRITE_MEMBER_NOT_FOUND');
-    const { rows: [profile] } = await client.query('SELECT phone,profile_version,archived_at FROM member_profiles WHERE store_id=$1 AND id=$2' +
+    const { rows: [profile] } = await client.query('SELECT name,phone,profile_version,archived_at FROM member_profiles WHERE store_id=$1 AND id=$2' +
       (modifyProfile ? ' FOR NO KEY UPDATE' : ' FOR SHARE'), [storeId, memberId]);
     if (voicePreview && (profile.archived_at || String(profile.profile_version) !== voicePreview.expectedProfileVersion)) {
       throw new VoicePreviewStale('会员资料已变化，请重新发起操作并确认');
@@ -135,22 +137,48 @@ export function createRelationalLedger({ withAuthorized, audit }) {
     if (profile.archived_at && !allowArchived) throw new ApiError(409, '会员已归档，不能记账', 'WRITE_MEMBER_ARCHIVED');
     return { ...account, profile };
   }
-  async function applyCommand(client, user, command, voicePreview) {
-    const requestHash = digest(canonicalJSON(voicePreview ? { command, expectedProfileVersion: voicePreview.expectedProfileVersion } : command));
+  async function applyCommand(client, user, command, voicePreview, decision = {}) {
+    const requestHash = digest(canonicalJSON(command));
     if (command.storeId !== user.store_id) throw new ApiError(403, '命令门店与当前身份不匹配', 'FORBIDDEN');
     requireLedgerEpoch(command.ledgerEpoch, user.ledger_epoch);
     if (command.actorId !== undefined && command.actorId !== user.id || command.deviceId !== undefined && command.deviceId !== user.device_id) throw new ApiError(403, '命令账号或设备与当前身份不匹配', 'FORBIDDEN');
     const operation = command.type === 'reverse' ? 'refundLedger' : command.type;
-    requireOperation(user.entitlements, operation);
+    if (!['cancel', 'link'].includes(decision.action)) requireOperation(user.entitlements, operation);
     // A command lock handles duplicate IDs even when conflicting requests
     // name different accounts. Receipts are inserted complete and immutable.
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))', [user.store_id, command.id]);
+    let intent = await lockFinancialIntent(client, user, command, requestHash);
     const { rows: [receipt] } = await client.query('SELECT actor_id,device_id,request_hash,ledger_epoch,result FROM ledger_command_receipts WHERE store_id=$1 AND command_id=$2', [user.store_id, command.id]);
     if (receipt) {
       if (receipt.ledger_epoch !== command.ledgerEpoch) throw new ApiError(409, '命令属于其他或未标记代际，须保留并核对', 'LEDGER_EPOCH_MISMATCH');
       if (receipt.actor_id !== user.id || receipt.device_id !== user.device_id || receipt.request_hash !== requestHash) throw new ApiError(409, '同一命令号对应不同内容、账号或设备', 'COMMAND_CONFLICT');
       return receipt.result;
     }
+    if (intent && intent.status !== 'awaiting_confirmation') return financialIntentResult(intent);
+    if (['cancel', 'link'].includes(decision.action)) {
+      if (decision.action === 'link') {
+        await lockAccount(client, user.store_id, command.memberId, { allowArchived: true });
+        const { rows: [entry] } = await client.query(`SELECT e.* FROM ledger_entries e
+          WHERE e.store_id=$1 AND e.entry_id=$2 AND e.member_id=$3 AND NOT EXISTS
+          (SELECT 1 FROM ledger_reversals r WHERE r.store_id=e.store_id AND r.original_entry_id=e.entry_id)`,
+        [user.store_id, decision.entryId, command.memberId]);
+        const matches = entry && entry.kind === command.type && (command.type === 'consume'
+          ? String(entry.delta_cents) === '-' + command.amountCents : command.type === 'recharge' &&
+            String(entry.actual_pay_cents) === command.actualPayCents && String(entry.gift_cents) === (command.giftCents ?? '0'));
+        if (!matches) throw new ApiError(409, '所选流水与本次会员、类型或金额不一致，或已冲正，请重新核对', 'COMMAND_LINK_MISMATCH');
+      }
+      if (!intent && decision.action === 'link') intent = await captureFinancialIntent(client, user, command, requestHash);
+      intent = intent ? await finishFinancialIntent(client, intent, 'cancelled', decision.action === 'link' ? decision.entryId : null)
+        : await captureFinancialIntent(client, user, command, requestHash, 'cancelled');
+      await audit(client, user, decision.action === 'link' ? 'command_linked' : 'command_cancelled', {
+        commandId: command.id, memberId: command.memberId, ...(decision.entryId ? { entryId: decision.entryId } : {}) });
+      return financialIntentResult(intent);
+    }
+    if (intent?.expired) {
+      intent = await finishFinancialIntent(client, intent, 'expired');
+      return financialIntentResult(intent);
+    }
+    if (intent && !decision.action && !voicePreview) return financialIntentResult(intent);
+    if (!intent && decision.action === 'confirm') throw new ApiError(409, '请先按原单重新核对，本次尚未执行', 'COMMAND_REVIEW_REQUIRED');
     const configuration = command.type === 'reverse' ? null : await readConfiguration(client, user.store_id, { lock: true });
     if (voicePreview && configuration.version !== command.configurationVersion) throw new VoicePreviewStale('服务或充值规则已变化，请重新发起操作并确认');
     const sale = prepareSale(command, configuration);
@@ -161,12 +189,8 @@ export function createRelationalLedger({ withAuthorized, audit }) {
     }
     const reversing = command.type === 'reverse';
     const account = await lockAccount(client, user.store_id, command.memberId, { voicePreview, allowArchived: reversing, modifyProfile: reversing });
-    if (command.expectedProfileVersion !== undefined && String(account.profile.profile_version) !== command.expectedProfileVersion) {
-      throw new ApiError(409, '会员资料已变化，请重新加载并核对', 'MEMBER_VERSION_CHANGED');
-    }
     if (voicePreview && String(account.version) !== command.expectedAccountVersion) throw new VoicePreviewStale('余额已变化，请重新发起操作并确认');
     if (voicePreview && Date.now() >= voicePreview.expiresAt) throw new VoicePreviewStale('语音预览已过期，请重新发起操作并确认');
-    if (String(account.version) !== command.expectedAccountVersion) throw new ApiError(409, '资金账户已变化，请重新加载并核对', 'ACCOUNT_VERSION_CHANGED');
     const nextVersion = (BigInt(account.version) + 1n).toString();
     try { parseCents(nextVersion, '资金账户版本'); } catch (error) { throw new ApiError(409, error.message); }
     let financial, kind, actualPay = '0', gift = '0', payMethod = '', itemsSummary = '', remark = '';
@@ -192,6 +216,29 @@ export function createRelationalLedger({ withAuthorized, audit }) {
       catch (error) { throw new ApiError(409, error.message, 'BALANCE_CONFLICT'); }
     }
     if (financial.deltaCents === '0') throw new ApiError(400, '资金变化不能为零');
+    const recentResult = command.type === 'reverse' ? { entries: [], count: 0 } : await recentFinancialEntries(client, user.store_id, command.memberId, command.type);
+    const recent = recentResult.entries;
+    if (voicePreview && (recent[0]?.entryId ?? null) !== (voicePreview.recentEntryId ?? null)) {
+      throw new VoicePreviewStale('这位会员刚有新的同类操作，本次尚未记账，请重新发起并核对最近交易');
+    }
+    const review = { memberId: command.memberId, memberName: account.profile.name,
+      phoneTail: account.profile.phone.replace(/\D/g, '').slice(-4),
+      identityDigest: digest(canonicalJSON({ name: account.profile.name, phone: account.profile.phone })), accountVersion: String(account.version),
+      configurationVersion: configuration?.version ?? null, balanceBeforeCents: financial.balanceBeforeCents,
+      balanceAfterCents: financial.balanceAfterCents, deltaCents: financial.deltaCents, recent, recentCount: recentResult.count };
+    const profileChanged = command.expectedProfileVersion !== undefined && String(account.profile.profile_version) !== command.expectedProfileVersion;
+    if (!intent) intent = await captureFinancialIntent(client, user, command, requestHash);
+    if (!voicePreview && (intent.review || recent.length || profileChanged || decision.action === 'review')) {
+      const { rows: [validity] } = await client.query('SELECT expires_at>clock_timestamp() AS active,token_expires_at>clock_timestamp() AS token_active FROM financial_intents WHERE store_id=$1 AND command_id=$2', [user.store_id, command.id]);
+      if (!validity.active) return financialIntentResult(await finishFinancialIntent(client, intent, 'expired'));
+      const approved = decision.action === 'confirm' && intent.review && validity.token_active &&
+        decision.reviewVersion === String(intent.version) && typeof decision.confirmationToken === 'string' &&
+        digest(decision.confirmationToken) === intent.token_hash && reviewFingerprint(intent.review) === reviewFingerprint(review);
+      if (!approved) {
+        await audit(client, user, 'command_reviewed', { commandId: command.id, memberId: command.memberId });
+        return issueFinancialReview(client, intent, review);
+      }
+    }
     if (account.profile.archived_at) {
       await requireAvailablePhone(client, user.store_id, account.profile.phone, command.memberId);
       await client.query('UPDATE member_profiles SET archived_at=NULL,profile_version=profile_version+1,updated_at=now() WHERE store_id=$1 AND id=$2',
@@ -220,7 +267,33 @@ export function createRelationalLedger({ withAuthorized, audit }) {
       VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, [user.store_id, command.id, user.id, user.device_id, requestHash, command.type, result, command.ledgerEpoch]);
     await audit(client, user, 'ledger_' + kind, { commandId: command.id, memberId: command.memberId, entryId: command.id,
       ...(voicePreview ? { source: 'voice' } : {}) });
+    await finishFinancialIntent(client, intent, 'committed');
     return result;
+  }
+  async function executeFinancialRequest(client, user, command, decision) {
+    if (command.storeId !== user.store_id || command.actorId !== undefined && command.actorId !== user.id ||
+        command.deviceId !== undefined && command.deviceId !== user.device_id) throw new ApiError(403, '原单身份不匹配', 'FORBIDDEN');
+    requireLedgerEpoch(command.ledgerEpoch, user.ledger_epoch);
+    const requestHash = digest(canonicalJSON(command));
+    // Acquire outside the savepoint: a checked business refusal must leave a
+    // durable terminal fence before releasing the original ID to another call.
+    let intent = await lockFinancialIntent(client, user, command, requestHash);
+    await client.query('SAVEPOINT financial_request');
+    try {
+      const result = await applyCommand(client, user, command, undefined, decision);
+      await client.query('RELEASE SAVEPOINT financial_request'); return result;
+    } catch (error) {
+      const refusals = new Set(['CONFIGURATION_VERSION_CHANGED', 'SALE_PRICE_CHANGED', 'GIFT_DISABLED', 'BALANCE_CONFLICT',
+        'ALREADY_REVERSED', 'WRITE_MEMBER_ARCHIVED', 'WRITE_MEMBER_NOT_FOUND', 'ORIGINAL_ENTRY_NOT_FOUND',
+        'ORIGINAL_ENTRY_MISMATCH', 'ORIGINAL_ENTRY_REVERSAL', 'REVERSAL_REJECTED', 'MEMBER_PHONE_IN_USE']);
+      if (!refusals.has(error.code)) throw error;
+      await client.query('ROLLBACK TO SAVEPOINT financial_request');
+      const failure = { code: error.code, message: error.message };
+      intent = intent ? await finishFinancialIntent(client, intent, 'rejected', null, failure)
+        : await captureFinancialIntent(client, user, command, requestHash, 'rejected', failure);
+      await audit(client, user, 'command_rejected', { commandId: command.id, memberId: command.memberId });
+      return financialIntentResult(intent);
+    }
   }
   const api = {
     getBook(identity) {
@@ -266,6 +339,47 @@ export function createRelationalLedger({ withAuthorized, audit }) {
         if (receipt.ledger_epoch !== ledgerEpoch) throw new ApiError(409, '命令属于其他或未标记代际，须保留并核对', 'LEDGER_EPOCH_MISMATCH');
         return receipt.result;
       });
+    },
+    async getCommandIntent(identity, id, { ledgerEpoch } = {}) {
+      ledgerEpochOf(ledgerEpoch);
+      if (!COMMAND_ID.test(id || '')) throw new ApiError(400, '原单号无效');
+      return withAuthorized(identity, 'read', async (client, user) => {
+        requireLedgerEpoch(ledgerEpoch, user.ledger_epoch);
+        const { rows: [row] } = await client.query(`SELECT i.*,r.result FROM financial_intents i
+          LEFT JOIN ledger_command_receipts r ON r.store_id=i.store_id AND r.command_id=i.command_id
+          WHERE i.store_id=$1 AND i.command_id=$2 AND i.actor_id=$3 AND i.device_id=$4`, [user.store_id, id, user.id, user.device_id]);
+        if (!row) throw new ApiError(404, '暂未查到原单，请保留原号核对', 'COMMAND_NOT_FOUND');
+        requireLedgerEpoch(row.ledger_epoch, user.ledger_epoch);
+        return financialIntentResult(row, row.result);
+      });
+    },
+    async listCommandIntents(identity, { ledgerEpoch, after = '', limit = '50' } = {}) {
+      ledgerEpochOf(ledgerEpoch);
+      const count = limitOf(limit);
+      if (after && !COMMAND_ID.test(after)) throw new ApiError(400, '待办分页无效');
+      return withAuthorized(identity, 'read', async (client, user) => {
+        requireLedgerEpoch(ledgerEpoch, user.ledger_epoch);
+        const { rows } = await client.query(`SELECT i.*,r.result FROM financial_intents i
+          LEFT JOIN ledger_command_receipts r ON r.store_id=i.store_id AND r.command_id=i.command_id
+          WHERE i.store_id=$1 AND i.actor_id=$2 AND i.device_id=$3 AND i.ledger_epoch=$4 AND i.command_id>$5
+          AND i.status='awaiting_confirmation'
+          ORDER BY i.command_id LIMIT $6`, [user.store_id, user.id, user.device_id, ledgerEpoch, after, count + 1]);
+        return { items: rows.slice(0, count).map(row => financialIntentResult(row, row.result)),
+          nextCursor: rows.length > count ? rows[count - 1].command_id : null };
+      });
+    },
+    async decideCommand(identity, input) {
+      if (!input || !['review', 'confirm', 'cancel', 'link'].includes(input.action) ||
+          Object.keys(input).some(key => !['command', 'action', 'reviewVersion', 'confirmationToken', 'entryId'].includes(key))) throw new ApiError(400, '原单核对请求无效');
+      if (input.action === 'link' && !ID.test(input.entryId ?? '')) throw new ApiError(400, '请选择需要核对的实际流水');
+      if (input.action !== 'link' && input.entryId !== undefined || input.action !== 'confirm' &&
+          (input.reviewVersion !== undefined || input.confirmationToken !== undefined)) throw new ApiError(400, '核对字段与本次操作不一致');
+      const command = validateCommand(input.command);
+      if (VOICE_ID.test(command.id)) throw new ApiError(400, '语音原单须通过语音确认');
+      if (input.action === 'confirm' && (!/^[1-9][0-9]*$/.test(input.reviewVersion ?? '') ||
+          !/^[a-zA-Z0-9_-]{22}$/.test(input.confirmationToken ?? ''))) throw new ApiError(400, '请重新取得本次确认信息', 'COMMAND_REVIEW_REQUIRED');
+      return withAuthorized(identity, ['cancel', 'link'].includes(input.action) ? 'read' : command.type === 'reverse' ? 'owner' : 'write',
+        (client, user) => executeFinancialRequest(client, user, command, input));
     },
     async changes(identity, { after = '0', limit: requestedLimit, ledgerEpoch } = {}) {
       ledgerEpochOf(ledgerEpoch);
@@ -520,17 +634,17 @@ export function createRelationalLedger({ withAuthorized, audit }) {
     async executeCommand(identity, input) {
       const command = validateCommand(input);
       if (VOICE_ID.test(command.id)) throw new ApiError(400, '语音命令号专供签名确认使用', 'INVALID_INPUT');
-      return withAuthorized(identity, command.type === 'reverse' ? 'owner' : 'write', (client, user) => applyCommand(client, user, command));
+      return withAuthorized(identity, command.type === 'reverse' ? 'owner' : 'write', (client, user) => executeFinancialRequest(client, user, command));
     },
     // Internal only: caller holds the store, license and configured actor locks
     // and commits the response/deduplication records on this same connection.
-    async executeVoiceCommand(client, user, input, { expectedProfileVersion, expiresAt }) {
-      const command = validateCommand(input);
+    async executeVoiceCommand(client, user, input, { expectedProfileVersion, expiresAt, recentEntryId }) {
+      const command = validateCommand({ ...input, expectedProfileVersion });
       if (!VOICE_ID.test(command.id) || !VOICE_ID.test(user.device_id) || !['recharge', 'consume'].includes(command.type) ||
           command.actorId !== user.id || command.deviceId !== user.device_id || command.configurationVersion === undefined ||
           !Number.isSafeInteger(expiresAt)) throw new ApiError(400, '语音确认命令无效');
       versionOf(expectedProfileVersion, '会员资料版本');
-      try { return { result: await applyCommand(client, user, command, { expectedProfileVersion, expiresAt }) }; }
+      try { return { result: await applyCommand(client, user, command, { expectedProfileVersion, expiresAt, recentEntryId }) }; }
       catch (error) {
         if (error instanceof VoicePreviewStale) return { stale: error.message };
         throw error;

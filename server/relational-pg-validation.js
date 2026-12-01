@@ -48,6 +48,16 @@ export async function validatePostgresArchiveDatabase({ client, storeId, hash, c
   // Exact counts plus the matches required below prove a receipt and audit
   // bijection. An orphan cannot stand in for a missing match.
   ensure(counts.member_profiles === counts.member_accounts && counts.ledger_entries === counts.ledger_command_receipts, '账户或资金回执数量不完整');
+  ensure(Number((await one("SELECT count(*)::text AS n FROM financial_intents WHERE store_id=$1 AND status='committed'", [storeId])).n) === counts.ledger_command_receipts, '资金原单与回执数量不一致');
+  ensure(!await one(`SELECT 1 FROM financial_intents i LEFT JOIN ledger_command_receipts r
+    ON r.store_id=i.store_id AND r.command_id=i.command_id WHERE i.store_id=$1 AND
+    ((i.status='committed') IS DISTINCT FROM (r.command_id IS NOT NULL) OR r.command_id IS NOT NULL AND
+    (i.request_hash<>r.request_hash OR i.actor_id<>r.actor_id OR i.device_id<>r.device_id OR i.ledger_epoch<>r.ledger_epoch)) LIMIT 1`, [storeId]), '资金意图与资金回执不一致');
+  ensure(!await one(`SELECT 1 FROM financial_intents i LEFT JOIN ledger_entries e
+    ON e.store_id=i.store_id AND e.entry_id=i.linked_entry_id WHERE i.store_id=$1 AND i.linked_entry_id IS NOT NULL
+    AND (i.status<>'cancelled' OR e.entry_id IS NULL OR e.member_id<>i.command->>'memberId' OR e.kind<>i.command->>'type' OR
+      e.kind='consume' AND e.delta_cents::text<>'-'||(i.command->>'amountCents') OR
+      e.kind='recharge' AND (e.actual_pay_cents::text<>i.command->>'actualPayCents' OR e.gift_cents::text<>COALESCE(i.command->>'giftCents','0'))) LIMIT 1`, [storeId]), '人工核对关联无效');
   ensure(Number((await one('SELECT count(*)::text AS n FROM audit_events WHERE store_id=$1 AND event IN ' + fundEvents, [storeId])).n) === counts.ledger_entries, '资金核心审计数量不完整');
   ensure(Number((await one("SELECT count(*)::text AS n FROM audit_events WHERE store_id=$1 AND event='task_completed'", [storeId])).n) === counts.application_task_receipts, '任务核心审计数量不完整');
   // A rolled-back preview can leave table statistics describing an empty

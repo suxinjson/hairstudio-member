@@ -14,6 +14,7 @@ import { prepareRecoveryTarget } from '../server/prepare-recovery-target.js';
 import { createService } from '../server/service.js';
 import { LICENSE_FEATURES } from '../src/license-policy.js';
 import { refactorSources } from '../tools/refactor-source.mjs';
+import { confirmedCommand } from '../server/tests/helpers/confirmed-command.js';
 
 const [dataset='d1', mode='roundtrip', extra] = process.argv.slice(2);
 assert.ok(['d1','d2','d3'].includes(dataset) && ['baseline','roundtrip'].includes(mode) && extra === undefined);
@@ -96,7 +97,7 @@ try {
   if (mode==='roundtrip') {
     const {lane,scope,identity}=actors[0], expected=stores[0], id=randomUUID(), applied = {storeId:lane.storeId,...scope,id,type:'recharge',memberId:lane.memberId,
       expectedAccountVersion:String(expected.entries/expected.members),actualPayCents:'2'};
-    const posted=await service.relational.executeCommand(identity,applied);
+    const posted=await confirmedCommand(service.relational,identity,applied);
     assert.equal(posted.balanceAfterCents,String(BigInt(expected.balancePerMemberCents)+2n));
     tmp=await mkdtemp(join(tmpdir(),'member-refqa-archive-')); file=join(tmp,'growth.ndjson');
     const output=await open(file,'ax',0o600);
@@ -124,7 +125,7 @@ try {
     assert.equal(book.ledgerEpoch,restored.ledgerEpoch); assert.notEqual(book.ledgerEpoch,lane.ledgerEpoch); assert.notEqual(book.ledgerEpoch,target.ledgerEpoch);
     assert.deepEqual(await statement(dest.pool,lane.storeId),await statement(source.pool,lane.storeId));
     await assert.rejects(recovery.relational.getMember(actor,lane.memberId,scope),{code:'LEDGER_EPOCH_MISMATCH'});
-    const next=await recovery.relational.executeCommand(actor,{...applied,...book,id:randomUUID(),expectedAccountVersion:posted.accountVersion});
+    const next=await confirmedCommand(recovery.relational,actor,{...applied,...book,id:randomUUID(),expectedAccountVersion:posted.accountVersion});
     assert.equal(next.balanceAfterCents,String(BigInt(posted.balanceAfterCents)+2n));
     assert.deepEqual(await recovery.relational.restoreArchive(actor,{...restore,chunks:(async function*(){})()}),restored);
     assert.equal((await recovery.relational.getMember(actor,lane.memberId,{ledgerEpoch:book.ledgerEpoch})).balanceCents,next.balanceAfterCents);

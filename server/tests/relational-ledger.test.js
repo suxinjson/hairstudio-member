@@ -7,6 +7,7 @@ import { createApi } from '../http.js';
 import { migrate } from '../database.js';
 import { verifyMemberTotals } from '../../tests/helpers/member-totals.mjs';
 import { verifyLowBalanceBoundaries } from '../../tests/helpers/low-balance-boundaries.mjs';
+import { confirmedCommand } from './helpers/confirmed-command.js';
 
 let database, pool, service, ledger, identity, accessToken, server, origin;
 const password = 'Relational-Test-2026!';
@@ -15,7 +16,7 @@ const input = () => ({ ledgerEpoch: identity.ledgerEpoch, batchId: 'opening-batc
     tags: ['测试'], notes: '', balanceCents: index === 0 ? '-1010' : index === 1 ? '0' : String(index * 100) })) });
 async function command(memberId, type = 'recharge', extra = {}) {
   const member = await ledger.getMember(identity, memberId);
-  return ledger.executeCommand(identity, { id: randomUUID(), storeId: identity.store_id, ledgerEpoch: identity.ledgerEpoch, type, memberId, expectedAccountVersion: member.accountVersion,
+  return confirmedCommand(ledger, identity, { id: randomUUID(), storeId: identity.store_id, ledgerEpoch: identity.ledgerEpoch, type, memberId, expectedAccountVersion: member.accountVersion,
     ...(type === 'recharge' ? { actualPayCents: '100', giftCents: '10' } : type === 'consume' ? { amountCents: '100' } : {}), ...extra });
 }
 async function count(table) { return Number((await pool.query('SELECT count(*) AS n FROM ' + table)).rows[0].n); }
@@ -105,7 +106,7 @@ test('server book generations fence restored requests before receipts, versions 
   await assert.rejects(ledger.importOpeningBalances(identity, source), { code: 'LEDGER_EPOCH_MISMATCH' });
   assert.equal(await count('ledger_entries'), 2); assert.equal(await count('application_task_receipts'), 1);
   assert.equal((await ledger.getMember(identity, 'member-1')).balanceCents, '100');
-  const accepted = await ledger.executeCommand(identity, { ...request, ledgerEpoch: newEpoch, id: randomUUID(), expectedAccountVersion: '1' });
+  const accepted = await confirmedCommand(ledger, identity, { ...request, ledgerEpoch: newEpoch, id: randomUUID(), expectedAccountVersion: '1' });
   assert.equal(accepted.ledgerEpoch, newEpoch); assert.equal(accepted.balanceAfterCents, '200');
 });
 
@@ -144,7 +145,7 @@ test('pre-epoch development migration preserves funds and unlabelled receipts wi
     await assert.rejects(ledger.executeCommand(actor, { ...request, ...scope }), { code: 'LEDGER_EPOCH_MISMATCH' });
     await assert.rejects(ledger.executeTask(actor, { ...task, ...scope }), { code: 'LEDGER_EPOCH_MISMATCH' });
   }
-  const saved = await ledger.executeCommand(actor, { ...request, ...current, id: randomUUID(), expectedAccountVersion: '1' }); assert.equal(saved.balanceAfterCents, '200');
+  const saved = await confirmedCommand(ledger, actor, { ...request, ...current, id: randomUUID(), expectedAccountVersion: '1' }); assert.equal(saved.balanceAfterCents, '200');
 });
 
 test('91 synthetic openings are atomic, exact, separate from revenue and individually readable', async () => {
@@ -184,14 +185,15 @@ test('100 opening retries return the original batch and new-source import cannot
   await assert.rejects(ledger.importOpeningBalances(identity, { ...source, batchId: randomUUID(), sourceDigest: 'b'.repeat(64) }), { code: 'OPENING_NOT_EMPTY' });
 });
 
-test('commands are exact, immutable, idempotent and require the current account version', async () => {
+test('commands are exact, immutable, idempotent and stale same-type requests require confirmation', async () => {
   const member = await ledger.createMember(identity, { name: '测试会员' }, { id: randomUUID(), storeId: identity.store_id, ledgerEpoch: identity.ledgerEpoch });
   const request = { id: randomUUID(), storeId: identity.store_id, ledgerEpoch: identity.ledgerEpoch, type: 'recharge', memberId: member.id, expectedAccountVersion: '0', actualPayCents: '1010', giftCents: '101' };
   const result = await ledger.executeCommand(identity, request); assert.equal(result.balanceAfterCents, '1111'); assert.equal(result.accountVersion, '1');
   assert.deepEqual(await ledger.executeCommand(identity, request), result);
   assert.deepEqual(await ledger.getCommand(identity, request.id, { ledgerEpoch: identity.ledgerEpoch }), result);
   await assert.rejects(ledger.executeCommand(identity, { ...request, actualPayCents: '9' }), { code: 'COMMAND_CONFLICT' });
-  await assert.rejects(ledger.executeCommand(identity, { ...request, id: randomUUID() }), { code: 'ACCOUNT_VERSION_CHANGED' });
+  const pending = await ledger.executeCommand(identity, { ...request, id: randomUUID() });
+  assert.equal(pending.status, 'awaiting_confirmation'); assert.equal((await ledger.getMember(identity, member.id)).balanceCents, '1111');
   const consumed = await command(member.id, 'consume', { amountCents: '1112', allowDebt: true }); assert.equal(consumed.balanceAfterCents, '-1');
   assert.equal((await command(member.id)).balanceAfterCents, '109');
   assert.equal(await count('ledger_entries'), 3); assert.equal(await count('ledger_command_receipts'), 3);
@@ -200,9 +202,11 @@ test('commands are exact, immutable, idempotent and require the current account 
 test('reversal is linked once, preserves the original and requires fresh owner authorization and debt consent', async () => {
   const member = await ledger.createMember(identity, { name: '冲正测试' }, { id: randomUUID(), storeId: identity.store_id, ledgerEpoch: identity.ledgerEpoch }); const charge = await command(member.id); await command(member.id, 'consume');
   const reversal = { id: randomUUID(), storeId: identity.store_id, ledgerEpoch: identity.ledgerEpoch, type: 'reverse', memberId: member.id, expectedAccountVersion: '2', originalEntryId: charge.entryId };
-  await assert.rejects(ledger.executeCommand(identity, reversal), /欠款/);
-  await ledger.executeCommand(identity, { ...reversal, allowDebt: true });
-  await assert.rejects(ledger.executeCommand(identity, { ...reversal, id: randomUUID(), expectedAccountVersion: '3', allowDebt: true }), { code: 'ALREADY_REVERSED' });
+  const refused = await ledger.executeCommand(identity, reversal); assert.equal(refused.status, 'rejected'); assert.match(refused.failure.message, /欠款/);
+  assert.equal((await ledger.executeCommand(identity, reversal)).status, 'rejected');
+  await ledger.executeCommand(identity, { ...reversal, id: randomUUID(), allowDebt: true });
+  const twice = await ledger.executeCommand(identity, { ...reversal, id: randomUUID(), expectedAccountVersion: '3', allowDebt: true });
+  assert.equal(twice.status, 'rejected'); assert.equal(twice.failure.code, 'ALREADY_REVERSED');
   assert.equal(await count('ledger_reversals'), 1);
   const rows = (await ledger.listLedger(identity, { memberId: member.id })).items;
   assert.equal(rows.find(row => row.id === charge.entryId).deltaCents, '110'); assert.equal(rows.find(row => row.id === charge.entryId).reversed, true);
@@ -210,15 +214,16 @@ test('reversal is linked once, preserves the original and requires fresh owner a
   await assert.rejects(command(member.id), { status: 403 });
 });
 
-test('duplicate and stale-account concurrent calls have one financial effect; distinct accounts do not conflict', async () => {
+test('duplicate calls have one effect; distinct stale requests await confirmation while other members remain available', async () => {
   const a = await ledger.createMember(identity, { name: 'A' }, { id: randomUUID(), storeId: identity.store_id, ledgerEpoch: identity.ledgerEpoch }), b = await ledger.createMember(identity, { name: 'B' }, { id: randomUUID(), storeId: identity.store_id, ledgerEpoch: identity.ledgerEpoch });
   const request = { id: randomUUID(), storeId: identity.store_id, ledgerEpoch: identity.ledgerEpoch, type: 'recharge', memberId: a.id, expectedAccountVersion: '0', actualPayCents: '1' };
   const duplicates = await Promise.all(Array.from({ length: 100 }, () => ledger.executeCommand(identity, request)));
   assert.equal(new Set(duplicates.map(result => result.entryId)).size, 1); assert.equal(await count('ledger_entries'), 1);
   const competing = await Promise.allSettled(Array.from({ length: 50 }, () => ledger.executeCommand(identity, { ...request, id: randomUUID(), expectedAccountVersion: '1' })));
-  assert.equal(competing.filter(result => result.status === 'fulfilled').length, 1);
-  assert.ok(competing.filter(result => result.status === 'rejected').every(result => result.reason.code === 'ACCOUNT_VERSION_CHANGED'));
-  await Promise.all([command(a.id), command(b.id)]); assert.equal(await count('ledger_entries'), 4);
+  assert.equal(competing.filter(result => result.status === 'fulfilled').length, 50);
+  assert.ok(competing.every(result => result.value.status === 'awaiting_confirmation'));
+  assert.equal(await count('ledger_entries'), 1);
+  await Promise.all([command(a.id), command(b.id)]); assert.equal(await count('ledger_entries'), 3);
 });
 
 test('archived reversal rejects a reused phone and restores the original member exactly once', async () => {
@@ -230,15 +235,16 @@ test('archived reversal rejects a reused phone and restores the original member 
   await ledger.archiveMember(identity, archived.id, task());
   const reused = await ledger.createMember(identity, { name: '另一会员', phone: '01234' }, task());
   const undo = { ...book, id: randomUUID(), type: 'reverse', memberId: archived.id, originalEntryId: spent.entryId, expectedAccountVersion: '2' };
-  await assert.rejects(ledger.executeCommand(identity, undo), { code: 'MEMBER_PHONE_IN_USE' });
+  const refused = await ledger.executeCommand(identity, undo); assert.equal(refused.status, 'rejected'); assert.equal(refused.failure.code, 'MEMBER_PHONE_IN_USE');
   assert.equal(await count('ledger_entries'), 2);
   assert.equal((await ledger.getMember(identity, archived.id)).balanceCents, '0');
   assert.ok((await ledger.getMember(identity, archived.id)).archivedAt);
   await ledger.updateMember(identity, reused.id, { name: reused.name, phone: '012345', expectedVersion: '0' }, task());
 
-  const restored = await ledger.executeCommand(identity, undo);
+  assert.equal((await ledger.executeCommand(identity, undo)).status, 'rejected');
+  const retried = { ...undo, id: randomUUID() }, restored = await ledger.executeCommand(identity, retried);
   assert.equal(restored.balanceAfterCents, '100');
-  assert.deepEqual(await ledger.executeCommand(identity, undo), restored);
+  assert.deepEqual(await ledger.executeCommand(identity, retried), restored);
   const member = await ledger.getMember(identity, archived.id);
   assert.equal(member.archivedAt, null);
   assert.equal(member.version, '2');

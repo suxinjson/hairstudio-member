@@ -99,7 +99,7 @@ export async function exerciseLedger(fixture, seed, steps, record) {
         }
         const balance = member.balanceCents + delta;
         if (!rejection && member.archived && type !== 'reverse') rejection = known('MEMBER_ARCHIVED', 'WRITE_MEMBER_ARCHIVED');
-        if (!rejection && roll === 14) rejection = known('ACCOUNT_VERSION_CHANGED');
+        if (!rejection && roll === 14 && !fixture.postgres) rejection = known('ACCOUNT_VERSION_CHANGED');
         if (!rejection && type !== 'recharge' && balance < 0n && !request.allowDebt) rejection = debt;
         label.request = request;
         if (rejection) {

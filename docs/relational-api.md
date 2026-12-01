@@ -1,6 +1,6 @@
 # 关系化 v2 接口合同
 
-更新：2026-11-20。网页收银、商家后台、Android 和天猫精灵的账本功能均已接入 v2；发布与切换状态见 [实施台账](refactor-implementation.md)。
+更新：2026-12-01。网页收银、商家后台、Android 和天猫精灵的账本功能均已接入 v2；当前资金确认与缓存行为见 [实施说明](financial-confirmation.md)，发布与切换状态见 [实施台账](refactor-implementation.md)。
 
 ## 身份、版本与金额
 
@@ -50,6 +50,12 @@ SQLite cloud 首次初始化须传入已查询的 ledgerEpoch，并保存初始/
 | POST /api/v2/exports/ledger/:id/discard | 请求体 `{ledgerEpoch}`；丢弃当前账号/设备的任务或文件，返回 `{discarded}` |
 | POST /api/v2/commands | 捕获的完整资金命令，见下文 |
 | GET /api/v2/commands/:id | ledgerEpoch 查询参数；同店、同账号、同设备的已提交结果；404 不能证明在途请求永远不会提交，仍须原号重试 |
+| GET /api/v2/command-intents | ledgerEpoch、after、limit；当前账号/设备待确认原单，返回 items/nextCursor |
+| GET /api/v2/command-intents/:id | 原 ledgerEpoch；查询原单状态及已完成回执，404 不代表可换号重做 |
+| POST /api/v2/command-intents/:id/review | 原 command；重新取得核对内容和一次性确认凭证，本次不入账 |
+| POST /api/v2/command-intents/:id/confirm | 原 command、reviewVersion、confirmationToken；核对仍有效才执行一次 |
+| POST /api/v2/command-intents/:id/cancel | 原 command；取消本人原单，阻挡迟到提交；已完成返回原回执 |
+| POST /api/v2/command-intents/:id/link | 原 command、entryId；核对真实同会员/类型/金额流水后取消本次并建立关联 |
 | POST /api/v2/import/openings/preview | 完整期初批次，只校验和计算，不写资金 |
 | POST /api/v2/import/openings | 店主、backup 授权、新空账本、全批一个事务 |
 | GET /api/v2/sync/changes | ledgerEpoch 必传，after 默认 "0"，limit=1～100；返回 storeId,ledgerEpoch,head,cursor,hasMore,items |
@@ -124,7 +130,7 @@ SQLite standalone 提供同名 captureBatch/controlBatch/getBatch/getBatchItem/l
 
 所有命令包含 id、storeId、ledgerEpoch、memberId、type、expectedAccountVersion。ID 为 16～80 个字母/数字/连字符，推荐 UUID。storeId 必须匹配当前身份。
 
-可选 actorId/deviceId 一旦捕获就必须匹配当前认证账号/设备；SQLite 自动捕获两者并保留在 typed outbox 中。切换账号后的旧待办返回 blocked/PENDING_ACTOR_CHANGED，不发起提交；同会员存在其他身份待办时不能新记资金。
+可选 actorId/deviceId 一旦捕获就必须匹配当前认证账号/设备；客户端资金待办按门店、账号、设备及原单号保存。云账本资金直接请求服务器，不先修改 SQLite 余额或写入资金 outbox；断网只读确认副本。独立离线账本在本机事务执行。账号或代际变化后不能提交旧身份原单。
 
     {
       "id": "<original-command-uuid>",
@@ -149,15 +155,17 @@ recharge 可带 planId、configurationVersion，以及 payments=[{method,amountC
 
 配置版本变化返回 CONFIGURATION_VERSION_CHANGED，停用/改价或伪造价格返回 SALE_PRICE_CHANGED，关闭赠送返回 GIFT_DISABLED。同步不自动换版本接受原命令。资金成功时把项目、付款和充值规则分别写入 consumption_items/payment_records/recharge_details；历史查询读取成交快照，禁止联接当前价格重算历史。原号重试先读取原回执，再检查当前价格，规则变化不能破坏已提交命令的幂等性。
 
-账户行锁内校验版本，成功加 1，并原子写原单、余额、必要冲正关系、完整回执、核心审计和变更。重复命令先查原回执，同账号/设备/完整内容返回原结果；相同 ID 不同内容返回 COMMAND_CONFLICT。账户已变化返回 ACCOUNT_VERSION_CHANGED，客户端不能自动刷新版本重新扣款。
+云端先锁原单，再锁账户，用锁后余额执行并递增账户版本。旧 expectedAccountVersion 本身不拒绝一笔独立交易。同会员同类型三分钟内有交易，或捕获的资料身份变化时，返回 awaiting_confirmation，本次不入账。确认携带原命令、reviewVersion 和 22 字符一次性 confirmationToken；五分钟有效，账号、完整会员身份、账户余额/版本及配置仍须与核对内容一致，变化后返回新核对，不能自动继续。
 
-结果包括 storeId、ledgerEpoch、commandId、entryId、memberId、type、deltaCents、balanceBeforeCents、balanceAfterCents、accountVersion、occurredAt、cursor。未知结果须查询/重试同命令；SQLite 待办在回执匹配后才移除。拒绝不得留下余额、原单或半成品回执。
+成功结果包括 storeId、ledgerEpoch、commandId、entryId、memberId、type、deltaCents、balanceBeforeCents、balanceAfterCents、accountVersion、occurredAt、cursor。资金、流水、回执、核心审计和 committed 终态同事务提交，随后清理凭证。相同账号/设备/完整内容重试返回原回执；改内容返回 COMMAND_CONFLICT。明确余额不足、规则变化等业务拒绝保存 rejected 终态，资金不变；未知 SQL/提交异常不能伪装成明确拒绝。
+
+原单状态包括 awaiting_confirmation、committed、cancelled、expired、rejected，返回 stateVersion、原 command、createdAt、expiresAt；核对状态另含 review、reviewVersion、tokenExpiresAt，仅新核对返回凭证原文。原单 24 小时到期，执行前核验数据库时钟。取消、到期及拒绝不复活；已完成重复确认只返回原回执。GET 的 404 不能证明在途请求永远不会执行，只能按原号恢复或取消。铃铛查询、恢复及取消保留原号；取消响应未知时不会改回提交。取消/关联允许原操作人只读权限，确认仍要求资金权限；其他账号/设备不能接管。
 
 ### 天猫精灵确认
 
 保持已绑定设备、签名和稳定平台请求/会话标识。预览保留原资金命令、资料版本、余额版本、配置版本、代际和授权绑定，五分钟内须匹配原预览 ID 或平台 1.0 的槽位确认轮次。设备、平台用户和会话边界各自隔离；资料、余额、配置、账号、授权或代际变化须重新核对。预览不写账。手工付款记录为“语音充值”；目录定价消费保留服务 ID、名称和成交价，手工改价作为自定义行保存。金额按整数分解析、计算和保留。会员查询使用门店范围的 SQL，累计到账排除期初和已冲正充值，最近一次到店取未冲正消费。
 
-确认使用内部保留的 voice- 命令号和设备标识，常规会话不能以该命令号执行写入。账务结果、增量、审计、语音回执和清理待确认同一事务提交。原回执只在原授权绑定下返回，未识别到原预览、重复的确认轮次或普通重复 webhook 均不再记账。旧协议的语音业务分支仍须在 RF-04 删除。
+确认使用内部保留的 voice- 命令号和设备标识，常规会话不能以该命令号执行写入。近期同类操作在语音预览中播报，提示确认另一笔实际收款或消费；确认使用共享资金事务，余额/身份/配置或近期记录变化须重新预览。账务结果、增量、审计、资金原单终态、语音回执和清理待确认同一事务提交。原回执只在原授权绑定下返回，未识别到原预览、重复的确认轮次或普通重复 webhook 均不再记账。
 
 ## 期初与增量
 
@@ -171,7 +179,7 @@ cursor 不透明，不能按 JavaScript 毫秒重造；服务保留 PG 微秒边
 
 一页的水位、事件和实体来自一致数据库快照。head 的分配与提交受行锁约束，未提交水位不会导致跳过晚提交交易。同代际缺失历史返回 CURSOR_HISTORY_INCOMPLETE，游标高于服务端返回 CURSOR_AHEAD；自动同步不会回拨游标或静默重建。
 
-SQLite 要求 storeId 匹配，页面和游标同事务落库；有本地待办的会员不能被远端覆盖。先提交原命令，再拉取增量；冲突保留原单和待办，等待显式核对。原账号可查询原号确认或保存原单；同代际未找到原回执不收尾。
+SQLite 要求 storeId 匹配，确认页面和游标同事务落库。云账本资金待办与确认副本分离，不预扣余额，也不阻塞其他会员增量；云端完成后拉取确认数据。未知结果保留原单等待核对，同代际未找到原回执不收尾。
 
 基础报表 actualPayCents/giftCents 为期间新充值毛额，consumptionCents 为期间新消费，reversalDeltaCents 单列，netChangeCents 为全部新流水净变化。储值/欠款分列，期初不作期间收入；不得误标成已扣除真实现金退款的净收入或完整历史累计。
 
@@ -225,7 +233,7 @@ schemaVersion=1/2/3/4/5 的开发态数据库和旧开发态备份失败关闭�
 
 ## 云端完整业务备份与空库恢复核心
 
-格式为 member-relational-postgres，formatVersion=2、schemaVersion=2；旧开发格式 1 不自动接受。导出在 REPEATABLE READ 一致快照内按原生主键每页最多 500 行读取；数字键排序使用原始 BIGINT/整数列，不按导出文本别名排序。所有 SQL 值为文本或明确可空值，时间为规范 UTC 六位微秒；原始会员、账户、期初、资金、冲正、服务/套餐/规则、成交快照、命令及任务原结果、资料批次原始捕获/控制、同步水位与变更、核心业务审计和既往恢复回执进入白名单关系表。审计 event_id 是可恢复的逻辑 UUID，原服务器全局 bigserial 仅作本地分页键，不带入目标，避免与其他门店已有日志冲突。
+格式为 member-relational-postgres，formatVersion=3、schemaVersion=3，仅接受当前格式。导出在 REPEATABLE READ 一致快照内按原生主键每页最多 500 行读取；数字键排序使用原始 BIGINT/整数列，不按导出文本别名排序。所有 SQL 值为文本或明确可空值，时间为规范 UTC 六位微秒；原始会员、账户、期初、资金、冲正、服务/套餐/规则、成交快照、命令及任务原结果、financial_intents、资料批次原始捕获/控制、同步水位与变更、核心业务审计和既往恢复回执进入白名单关系表。审计 event_id 是可恢复的逻辑 UUID，原服务器全局 bigserial 仅作本地分页键，不带入目标，避免与其他门店已有日志冲突。
 
 不备份账号密码、会话、设备授权、商业许可、平台账号、语音机密或旧 accounts.data。只带被业务历史引用的操作人 ID、同店归属、显示名和创建时间；目标同 ID 同门店的现有账号保持原样，不能覆盖其角色、密码、启用状态或显示名。同 ID 已属其他门店则 RESTORE_ACTOR_CONFLICT，全事务不写入。缺失的操作人只创建 historical_only=true、active=false、viewer、不可用于正常登录的固定用户名和无效密码引用；数据库 CHECK、恢复角色写入触发器、认证和员工/平台管理入口共同阻止激活、提升权限或重置其密码。历史引用不占 100 个管理账号数量预算。
 
@@ -251,7 +259,7 @@ schemaVersion=1/2/3/4/5 的开发态数据库和旧开发态备份失败关闭�
 
 ## PostgreSQL 流式增长备份
 
-[PG 流式应用层](../server/relational-archive.js)、[分页读取](../server/relational-pg-reader.js)、[数据库语义校验](../server/relational-pg-validation.js) 与 [HTTP 流](../server/relational-archive-http.js) 使用共享 NDJSON 摘要链格式；engine=postgres、schemaVersion=2、formatVersion=1，与 SQLite engine/schema 隔离。服务器不创建业务文件、临时表或本地 SQLite 镜像，不向恢复文件开放 SQL、列名或凭据。新格式使用现有 PG 关系表，不增加业务列。
+[PG 流式应用层](../server/relational-archive.js)、[分页读取](../server/relational-pg-reader.js)、[数据库语义校验](../server/relational-pg-validation.js) 与 [HTTP 流](../server/relational-archive-http.js) 使用共享 NDJSON 摘要链格式；engine=postgres、schemaVersion=3、formatVersion=1，与 SQLite engine/schema 隔离。服务器不创建业务文件、临时表或本地 SQLite 镜像，不向恢复文件开放 SQL、列名或凭据。当前格式含 financial_intents，不接受旧格式。
 
 | 接口 | 输入与结果 |
 | --- | --- |

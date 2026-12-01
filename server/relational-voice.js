@@ -1,6 +1,7 @@
 import { applyFinancialCommand, createConsumption, createRecharge } from '../src/ledger-domain.js';
 import { ApiError, digest } from './security.js';
 import { readConfiguration } from './relational-sales.js';
+import { recentFinancialEntries } from './financial-intents.js';
 
 const MAX_NAMED_CANDIDATES = 32;
 const MAX_SHOWN_MATCHES = 4;
@@ -113,7 +114,9 @@ export function createRelationalVoice({ client, user, req, receiptId, executeCom
       try { after = applyFinancialCommand(member.balance_cents, createRecharge(command)).balanceAfterCents; }
       catch (error) { return { businessError: error.message }; }
     }
-    return { command, expectedProfileVersion: String(member.profile_version), before, after, label: consumptionLabel };
+    const { entries: recent } = await recentFinancialEntries(client, storeId, member.id, action);
+    return { command, expectedProfileVersion: String(member.profile_version), before, after, label: consumptionLabel,
+      recent, recentEntryId: recent[0]?.entryId ?? null };
   }
 
   return { findMembers, accountSummary, prepare, execute: pending => executeCommand(client, user, pending.command, pending) };

@@ -14,7 +14,7 @@ if (postgres && (!process.env.MEMBER_RELATIONAL_TEST_DATABASE_URL || !process.en
   console.error('未执行：真实 PostgreSQL 验收须设置专用测试库 MEMBER_RELATIONAL_TEST_DATABASE_URL、同一测试集群的 MEMBER_TEST_ADMIN_DATABASE_URL 和 MEMBER_TEST_DATABASE_DISPOSABLE=1。'); process.exit(2);
 }
 const files = ['server/tests/relational-cutover.test.js', 'server/tests/relational-ledger.test.js', 'server/tests/relational-sync.test.js', 'server/tests/relational-backup.test.js',
-  'server/tests/relational-batches.test.js', 'server/tests/relational-voice.test.js', 'server/tests/relational-replica.test.js', 'server/tests/transaction.test.js',
+  'server/tests/relational-batches.test.js', 'server/tests/relational-voice.test.js', 'server/tests/financial-intents.test.js', 'server/tests/relational-replica.test.js', 'server/tests/transaction.test.js',
   ...(!postgres ? ['tests/ledger-domain.test.js', 'tests/ledger-epoch.test.js', 'tests/relational-sales.test.js', 'tests/relational-reports.test.js', 'tests/relational-tasks.test.js', 'tests/relational-import.test.js', 'tests/relational-sqlite.test.js', 'tests/android-sqlite-driver.test.js', 'tests/android-archive-documents.test.js', 'tests/relational-backup-files.test.js', 'tests/relational-archive-files.test.js', 'tests/relational-batches.test.js', 'tests/relational-archive.test.js'] : ['server/tests/relational-postgres.acceptance.mjs', 'server/tests/relational-export.acceptance.mjs', 'server/tests/database-role.test.js'])];
 const startedAt = new Date().toISOString(), runId = startedAt.replace(/[-:.]/g, '') + (postgres ? '-postgres' : '-local');
 const directory = join(root, 'output/refactor-v2', runId); await mkdir(directory, { recursive: true });

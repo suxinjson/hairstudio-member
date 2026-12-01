@@ -59,7 +59,14 @@
         <div v-if="currentConfiguration?.services?.length" class="space-y-1">
           <div class="flex items-center justify-between text-xs font-bold text-slate-600">
             <span>常用项目</span>
-            <span class="text-[11px] text-slate-400">点选添加，可组合服务</span>
+            <button
+              type="button"
+              class="manage-services-btn"
+              @click="$emit('manage-services')"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 1v6m0 6v6m6-15-3 3m-6 6-3 3m12 0-3-3m-6-6-3-3"/></svg>
+              管理服务
+            </button>
           </div>
           <div class="service-presets" :class="{ 'service-presets-list': serviceListLayout }">
             <button
@@ -394,7 +401,7 @@ const props = defineProps({
   memberNotesLabel: { type: String, default: '会员偏好与备注' }
 });
 
-const emit = defineEmits(['close', 'done']);
+const emit = defineEmits(['close', 'done', 'manage-services']);
 
 const currentMember = shallowRef(props.member);
 const currentConfiguration = shallowRef(props.configuration);
@@ -579,7 +586,13 @@ async function commit() {
   error.value = '';
   try {
     const result = await props.workspace.submit('command', draft, props.scope);
-    if (alive) emit('done', result, draft, currentMember.value);
+    if (alive) {
+      if (result?.status) {
+        if (result.status === 'rejected') props.workspace.state.financialMessage = '本次没有入账：' + result.failure.message + '。原单不会再执行，请核对后重新办理。';
+        emit('close');
+      }
+      else emit('done', result, draft, currentMember.value);
+    }
   } catch (cause) {
     if (!alive) return;
     preview.value = null;

@@ -237,7 +237,8 @@ test('global ledger clears member scope, and member and ledger searches stay ind
   ui.button(member.name).click(); await settle(); ui.button('查看会员流水').click(); await settle();
   assert.equal(document.querySelector('[aria-label="搜索交易明细"]').value, '');
   ui.button('会员收银').click(); await settle(); assert.equal(document.querySelector('[aria-label="搜索会员"]').value, member.name);
-  ui.button('财务流水').click(); await settle();
+  ui.button('财务流水', document.querySelector('nav[aria-label="主导航"]')).click(); await settle();
+  assert.equal(document.querySelector('nav [aria-label="财务流水"]').getAttribute('aria-current'), 'page');
   const last = f.reads.filter(row => row.method === 'listLedger').at(-1).input;
   assert.equal(last.memberId, ''); assert.equal(last.search, ''); assert.equal(f.writes.length, 0);
 });
@@ -337,8 +338,8 @@ test('archived members expose history but no new cashier action or configuration
 test('header registration and the profile editor share online and standalone write availability', async () => {
   const f = fixture({ online: false }); await ui.mount(Cashier); await settle();
   assert.equal(ui.button('新增会员').disabled, true);
-  assert.ok(has('登记与修改会员资料需联网'));
-  assert.ok(document.querySelector('.customer-consume'));
+  assert.ok(has('云账本记账和修改资料需联网'));
+  assert.equal(document.querySelector('.customer-consume'), null);
   ui.button('新增会员').click(); await settle();
   assert.equal(document.querySelector('.profile-sheet'), null);
   f.session.state.online = true; await settle();

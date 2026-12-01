@@ -63,6 +63,9 @@ export async function configureRuntimeRole(pool, password) {
     await client.query('GRANT SELECT,INSERT,UPDATE ON member_profiles,member_accounts,service_catalog,recharge_plan_items,store_recharge_settings,store_change_heads TO member_app');
     await client.query('GRANT SELECT,INSERT,DELETE ON member_tags TO member_app');
     await client.query('GRANT SELECT,INSERT ON account_opening_batches,account_openings,ledger_entries,ledger_reversals,ledger_command_receipts,store_changes TO member_app');
+    await client.query('REVOKE ALL ON financial_intents FROM PUBLIC');
+    await client.query('GRANT SELECT,INSERT ON financial_intents TO member_app');
+    await client.query('GRANT UPDATE(status,version,review,token_hash,token_expires_at,linked_entry_id,failure,updated_at) ON financial_intents TO member_app');
     await client.query('REVOKE ALL ON consumption_items,payment_records,recharge_details FROM PUBLIC,member_app');
     await client.query('GRANT SELECT,INSERT ON consumption_items,payment_records,recharge_details TO member_app');
     await client.query('REVOKE ALL ON application_task_receipts FROM PUBLIC');
@@ -98,6 +101,11 @@ export async function assertRuntimeRole(pool) {
   if (saleGrants.forbidden) throw new Error('运行时账号不能修改或删除历史成交明细');
   const { rows: [taskGrants] } = await pool.query("SELECT has_table_privilege(current_user,'application_task_receipts','UPDATE,DELETE,TRUNCATE') AS forbidden");
   if (taskGrants.forbidden) throw new Error('运行时账号不能修改或删除任务回执');
+  const { rows: [intentGrants] } = await pool.query(`SELECT has_table_privilege(current_user,'financial_intents','DELETE,TRUNCATE') OR
+    EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='financial_intents'::regclass AND
+    attname IN ('store_id','command_id','ledger_epoch','actor_id','device_id','request_hash','command','created_at','expires_at')
+    AND has_column_privilege(current_user,attrelid,attnum,'UPDATE')) AS forbidden`);
+  if (intentGrants.forbidden) throw new Error('运行时账号不能改删资金原单身份与拒绝记录');
   const { rows: batchGrants } = await pool.query("SELECT 1 FROM pg_class WHERE relnamespace='public'::regnamespace AND relname IN ('application_batches','application_batch_items','application_batch_tags','application_batch_controls') AND has_table_privilege(current_user,oid,'UPDATE,DELETE,TRUNCATE') LIMIT 1");
   const { rows: [controlGrants] } = await pool.query("SELECT has_column_privilege(current_user,'application_batch_controls','store_id','UPDATE') OR has_column_privilege(current_user,'application_batch_controls','batch_id','UPDATE') AS forbidden");
   if (batchGrants.length || controlGrants.forbidden) throw new Error('运行时账号不能改删批次捕获或控制行身份');
@@ -140,6 +148,7 @@ export async function configureRecoveryRole(pool, password) {
     await client.query('GRANT UPDATE(device_id) ON app_devices TO member_recovery');
     await client.query('GRANT INSERT ON users TO member_recovery');
     await client.query('GRANT SELECT,INSERT ON member_profiles,member_tags,member_accounts,account_opening_batches,account_openings,ledger_entries,ledger_reversals,service_catalog,recharge_plan_items,store_recharge_settings,consumption_items,payment_records,recharge_details,ledger_command_receipts,application_task_receipts,application_batches,application_batch_items,application_batch_tags,application_batch_controls,store_change_heads,store_changes,audit_events,ledger_restore_receipts TO member_recovery');
+    await client.query('GRANT SELECT,INSERT ON financial_intents TO member_recovery');
     await client.query('GRANT UPDATE ON store_recharge_settings TO member_recovery');
     await client.query('GRANT EXECUTE ON FUNCTION refresh_recovery_statistics() TO member_recovery');
     await client.query('GRANT USAGE ON SEQUENCE audit_events_id_seq TO member_recovery');
@@ -155,7 +164,7 @@ export async function assertRecoveryRole(pool) {
   if (!statisticsGrant.allowed) throw new Error('恢复账号缺少固定业务表统计刷新权限');
   const { rows: excessive } = await pool.query("SELECT c.relname,a.attname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_attribute a ON a.attrelid=c.oid WHERE n.nspname='public' AND c.relkind IN ('r','p') AND a.attnum>0 AND NOT a.attisdropped AND has_column_privilege(current_user,c.oid,a.attnum,'UPDATE') AND NOT (c.relname='stores' AND a.attname IN ('id','ledger_epoch') OR c.relname IN ('users','sessions','store_licenses') AND a.attname='id' OR c.relname='app_devices' AND a.attname='device_id' OR c.relname='store_recharge_settings') LIMIT 1");
   if (excessive.length) throw new Error('恢复账号具有越界列更新权限');
-  const { rows: writes } = await pool.query("SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND (has_table_privilege(current_user,c.oid,'DELETE,TRUNCATE') OR c.relname NOT IN ('users','member_profiles','member_tags','member_accounts','account_opening_batches','account_openings','ledger_entries','ledger_reversals','service_catalog','recharge_plan_items','store_recharge_settings','consumption_items','payment_records','recharge_details','ledger_command_receipts','application_task_receipts','application_batches','application_batch_items','application_batch_tags','application_batch_controls','store_change_heads','store_changes','audit_events','ledger_restore_receipts') AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped AND has_column_privilege(current_user,c.oid,a.attnum,'INSERT'))) LIMIT 1");
+  const { rows: writes } = await pool.query("SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND (has_table_privilege(current_user,c.oid,'DELETE,TRUNCATE') OR c.relname NOT IN ('users','member_profiles','member_tags','member_accounts','account_opening_batches','account_openings','ledger_entries','ledger_reversals','service_catalog','recharge_plan_items','store_recharge_settings','consumption_items','payment_records','recharge_details','ledger_command_receipts','financial_intents','application_task_receipts','application_batches','application_batch_items','application_batch_tags','application_batch_controls','store_change_heads','store_changes','audit_events','ledger_restore_receipts') AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped AND has_column_privilege(current_user,c.oid,a.attnum,'INSERT'))) LIMIT 1");
   if (writes.length) throw new Error('恢复账号具有越界新增或删除权限');
 }
 export async function transaction(pool, callback, { rollbackOnly = false } = {}) {
