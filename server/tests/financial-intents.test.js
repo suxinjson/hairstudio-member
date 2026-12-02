@@ -43,7 +43,9 @@ test('two staff with stale balances deduct 30 and 40 after explicit review, leav
   assert.equal(review.confirmationToken.length, 22);
   assert.equal((await ledger.executeCommand(clerk, b)).confirmationToken, undefined);
   const results = await Promise.all([confirm(clerk, b, review), confirm(clerk, b, review), ledger.executeCommand(clerk, b)]);
-  assert.ok(results.every(row => row.entryId === b.id)); assert.equal(await balance(), '3000'); assert.equal(await entryCount(), 2);
+  assert.ok(results.slice(0, 2).every(row => row.entryId === b.id));
+  assert.ok(results[2].entryId === b.id || results[2].status === 'awaiting_confirmation');
+  assert.equal(await balance(), '3000'); assert.equal(await entryCount(), 2);
   const state = await ledger.getCommandIntent(clerk, b.id, book); assert.equal(state.status, 'committed'); assert.equal(state.result.entryId, b.id);
   assert.equal(state.confirmationToken, undefined);
   assert.equal((await pool.query('SELECT token_hash FROM financial_intents WHERE command_id=$1', [b.id])).rows[0].token_hash, null);
@@ -70,14 +72,34 @@ test('cancellation before the first submit is durable and blocks delayed initial
   assert.equal(await balance(), '10000'); assert.equal(await entryCount(), 0);
 });
 
-test('cancel and confirm race resolves to one terminal outcome in either lock order', async () => {
-  const first = command(), second = command(owner, 'consume', { memberId: 'member-b' });
-  const reviewA = await ledger.decideCommand(owner, { action: 'review', command: first });
-  const [cancelled, late] = await Promise.all([ledger.decideCommand(owner, { action: 'cancel', command: first }), confirm(owner, first, reviewA)]);
-  assert.equal(cancelled.status, 'cancelled'); assert.equal(late.status, 'cancelled');
-  const reviewB = await ledger.decideCommand(owner, { action: 'review', command: second });
-  const [done, cancelAfter] = await Promise.all([confirm(owner, second, reviewB), ledger.decideCommand(owner, { action: 'cancel', command: second })]);
-  assert.equal(done.entryId, second.id); assert.equal(cancelAfter.entryId, second.id); assert.equal(await entryCount(), 1);
+test('cancel and confirm race resolves to one terminal outcome in either database lock order', async () => {
+  for (const action of ['cancel', 'confirm']) {
+    const request = command(owner, 'consume', { memberId: action === 'cancel' ? 'member-a' : 'member-b' });
+    const review = await ledger.decideCommand(owner, { action: 'review', command: request });
+    let entered, release, paused = false;
+    const locked = new Promise(resolve => { entered = resolve; }), gate = new Promise(resolve => { release = resolve; });
+    const holding = createService({ async connect() {
+      const client = await pool.connect();
+      return { async query(sql, params) {
+        const result = await client.query(sql, params);
+        if (!paused && sql.startsWith('SELECT pg_advisory_xact_lock') && params[1] === request.id) { paused = true; entered(); await gate; }
+        return result;
+      }, release: (...args) => client.release(...args) };
+    } }).relational;
+    const approval = { reviewVersion: review.reviewVersion, confirmationToken: review.confirmationToken };
+    const first = holding.decideCommand(owner, { command: request, action, ...(action === 'confirm' ? approval : {}) });
+    first.catch(() => {});
+    let late;
+    try {
+      await Promise.race([locked, first.then(() => assert.fail('Original ID lock was not observed'))]);
+      late = ledger.decideCommand(owner, { command: request, action: action === 'cancel' ? 'confirm' : 'cancel', ...(action === 'cancel' ? approval : {}) });
+      late.catch(() => {}); release();
+      const results = await Promise.all([first, late]);
+      if (action === 'cancel') assert.ok(results.every(row => row.status === 'cancelled'));
+      else assert.ok(results.every(row => row.entryId === request.id));
+    } finally { release(); await Promise.allSettled([first, late]); }
+  }
+  assert.equal(await entryCount(), 1);
 });
 
 test('account changes invalidate an old approval and require confirmation of the refreshed balance', async () => {

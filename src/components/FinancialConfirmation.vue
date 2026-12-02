@@ -49,9 +49,10 @@ function close() { if (!busy.value) props.workspace.financial.closeReview(); }
 async function act(action) {
   if (busy.value || !review.value) return;
   busy.value = true; error.value = '';
-  const id = review.value.commandId;
+  const shown = review.value, id = shown.commandId;
+  const approval = action === 'confirm' ? { reviewVersion: shown.reviewVersion, confirmationToken: shown.confirmationToken } : undefined;
   try {
-    const result = await props.workspace.financial[action](id);
+    const result = await props.workspace.financial[action](id, approval);
     if (result?.entryId) props.workspace.state.financialMessage = '已查到这笔完成，本次没有重复记账。该笔完成后余额 ¥' + displayCents(result.balanceAfterCents) + '，可在流水中核对。';
     else if (result?.status === 'awaiting_confirmation' && action === 'confirm') error.value = '核对信息已更新，本次尚未执行，请按最新内容再次确认。';
     else if (result?.status === 'cancelled') props.workspace.state.financialMessage = '本次已取消，没有入账。';

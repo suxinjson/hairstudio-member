@@ -136,10 +136,9 @@ export function createOnlineWorkspace(api, { eventTarget = globalThis.window } =
     financial: {
       refresh: refreshFinancial,
       dismiss: id => writes.financial.dismiss(id),
-      link: (id, entryId) => exact(() => writes.financial.link(id, entryId)),
       closeReview: () => { state.financialReview = null; },
-      ...Object.fromEntries(['query', 'retry', 'review', 'confirm', 'cancel'].map(action => [action, id => exact(async () => {
-        const value = await writes.financial[action](id);
+      ...Object.fromEntries(['query', 'retry', 'review', 'confirm', 'cancel', 'link'].map(action => [action, (id, detail) => exact(async () => {
+        const value = await writes.financial[action](id, detail);
         if (value?.entryId || value?.status && value.status !== 'awaiting_confirmation') state.financialReview = null;
         return value;
       })]))

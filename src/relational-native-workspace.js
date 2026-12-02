@@ -421,10 +421,9 @@ export function createNativeWorkspace(session, { openDriver = openAndroidSqlite,
     financial: {
       refresh: () => online.financial.refresh(),
       dismiss: id => online.financial.dismiss(id),
-      link: (id, entryId) => exact(() => online.financial.link(id, entryId), undefined, { allowUnknown: true }),
       closeReview: () => { state.financialReview = null; },
-      ...Object.fromEntries(['query', 'retry', 'review', 'confirm', 'cancel'].map(action => [action, id => exact(async () => {
-        const value = await online.financial[action](id);
+      ...Object.fromEntries(['query', 'retry', 'review', 'confirm', 'cancel', 'link'].map(action => [action, (id, detail) => exact(async () => {
+        const value = await online.financial[action](id, detail);
         if (value?.entryId || value?.status && value.status !== 'awaiting_confirmation') state.financialReview = null;
         if (value?.entryId && auth.online) await sync();
         return value;

@@ -82,10 +82,31 @@ test('refresh does not erase a still-current one-time confirmation token and old
 test('a lost confirmation is recovered by the original receipt and never sends the charge again', async () => {
   const f = fixture(), review = await f.writes.submit(draft, f.scope); let confirms = 0;
   f.remote.confirmCommand = async command => { confirms++; throw Error('reply lost'); };
-  await assert.rejects(f.writes.confirm(review.commandId));
+  await assert.rejects(f.writes.confirm(review.commandId, review));
   f.remote.getCommandIntent = async () => ({ ...review, status: 'committed', stateVersion: '3', result: receipt(review.command), confirmationToken: undefined });
   const result = await f.create().retry(review.commandId); assert.equal(result.entryId, review.commandId); assert.equal(confirms, 1);
   f.writes.dismiss(review.commandId); assert.equal(f.storage.length, 0);
+});
+
+test('confirmation sends the displayed approval even when another window replaces the saved balance and token', async () => {
+  const f = fixture(), shown = await f.writes.submit(draft, f.scope), otherWindow = f.create();
+  const updated = { ...shown, stateVersion: '4', reviewVersion: '4', confirmationToken: 'B'.repeat(22),
+    review: { ...shown.review, accountVersion: '2', balanceBeforeCents: '8000', balanceAfterCents: '4000' } };
+  f.remote.reviewCommand = async () => updated;
+  await otherWindow.review(shown.commandId);
+  let sent;
+  f.remote.confirmCommand = async (_command, approval) => { sent = approval; return updated; };
+  const result = await f.writes.confirm(shown.commandId, shown);
+  assert.deepEqual(sent, { reviewVersion: shown.reviewVersion, confirmationToken: shown.confirmationToken });
+  assert.equal(result.status, 'awaiting_confirmation');
+  assert.equal(f.writes.list()[0].response.review.balanceAfterCents, '4000');
+});
+
+test('a missing displayed approval cannot silently authorize the currently saved confirmation token', async () => {
+  const f = fixture(), shown = await f.writes.submit(draft, f.scope);
+  f.remote.confirmCommand = async () => assert.fail('No approval was displayed');
+  await assert.rejects(f.writes.confirm(shown.commandId), { code: 'COMMAND_REVIEW_REQUIRED' });
+  assert.equal(f.writes.list()[0].action, 'submit');
 });
 
 test('unknown original requests do not prevent other members from starting independent orders', async () => {

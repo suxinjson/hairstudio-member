@@ -24,6 +24,7 @@ const log = createWriteStream(join(directory, 'tests.tap')), errorLog = createWr
 let tail = '';
 const child = spawn(process.execPath, ['--test', '--test-concurrency=4', '--test-reporter=tap', ...files], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
 child.stdout.on('data', chunk => { log.write(chunk); tail = (tail + chunk.toString()).slice(-4000); }); child.stderr.pipe(errorLog);
+child.stdout.pipe(process.stdout); child.stderr.pipe(process.stderr);
 const exitCode = await new Promise((resolve, reject) => { child.on('error', reject); child.on('close', code => resolve(code ?? 1)); });
 log.end(); await Promise.all([finished(log), finished(errorLog)]);
 const metric = name => Number([...tail.matchAll(new RegExp('^# ' + name + ' (\\d+)$', 'gm'))].at(-1)?.[1] ?? 0);

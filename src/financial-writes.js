@@ -106,7 +106,7 @@ export function createFinancialWrites({ remote, storage, lock, getScope, id = ()
     if (open && !waitingCancel && response.status === 'awaiting_confirmation') reviewed(response);
     return receipt ?? response;
   }
-  async function operate(intentId, action, entryId) {
+  async function operate(intentId, action, { entryId, approval } = {}) {
     if (!COMMAND_ID.test(intentId ?? '')) throw fail('原单号无效');
     const scope = scopeOf(), key = prefix(scope) + intentId;
     return lock(key, async () => {
@@ -115,10 +115,16 @@ export function createFinancialWrites({ remote, storage, lock, getScope, id = ()
       if (terminal.has(captured.response?.status)) return captured.response.result ?? captured.response;
       if (captured.action === 'cancel' && ['review', 'confirm'].includes(action)) throw fail('已记录取消意愿，请先按原号恢复并确认取消结果');
       if (action === 'confirm' && (!captured.response?.confirmationToken || captured.observation === 'unknown')) throw fail('请先查询原单并重新核对');
+      if (action === 'confirm' && (typeof approval?.reviewVersion !== 'string' || !/^[1-9][0-9]*$/.test(approval.reviewVersion) ||
+          typeof approval?.confirmationToken !== 'string' || !/^[a-zA-Z0-9_-]{22}$/.test(approval.confirmationToken))) {
+        throw fail('请重新打开原单核对后确认', 'COMMAND_REVIEW_REQUIRED');
+      }
       const next = { ...captured };
       if (action === 'cancel' || action === 'link') { next.action = 'cancel'; next.linkedEntryId = entryId; delete next.approval; }
       if (action === 'confirm') {
-        next.action = 'confirm'; next.approval = { reviewVersion: captured.response.reviewVersion, confirmationToken: captured.response.confirmationToken };
+        // Approve only the snapshot the operator saw. Another tab can replace
+        // the saved review while this tab still displays the previous balance.
+        next.action = 'confirm'; next.approval = { reviewVersion: approval.reviewVersion, confirmationToken: approval.confirmationToken };
       }
       save(key, next);
       try {
@@ -167,8 +173,8 @@ export function createFinancialWrites({ remote, storage, lock, getScope, id = ()
       });
     },
     query: intentId => operate(intentId, 'query'), retry: intentId => operate(intentId, 'retry'),
-    review: intentId => operate(intentId, 'review'), confirm: intentId => operate(intentId, 'confirm'), cancel: intentId => operate(intentId, 'cancel'),
-    link: (intentId, entryId) => operate(intentId, 'link', entryId),
+    review: intentId => operate(intentId, 'review'), confirm: (intentId, approval) => operate(intentId, 'confirm', { approval }), cancel: intentId => operate(intentId, 'cancel'),
+    link: (intentId, entryId) => operate(intentId, 'link', { entryId }),
     async refresh() {
       const scope = scopeOf(); let after = '';
       for (let page = 0; page < 20; page++) {

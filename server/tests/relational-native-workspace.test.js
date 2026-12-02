@@ -98,6 +98,19 @@ test('cloud reads SQLite offline and sends money only online; an unknown origina
     assert.equal(state.book.state.pendingCount, 0);
     assert.equal((await ledger.listLedger(owner)).items.length, 1);
     assert.deepEqual(dispatched, [originalId]);
+    const review = await state.book.submit('command', debit, state.book.getScope());
+    assert.equal(review.status, 'awaiting_confirmation');
+    await state.book.financial.confirm(review.commandId, review);
+    assert.equal((await state.book.read('getMember', opening.id)).balanceCents, '500');
+    const raced = await state.book.submit('command', debit, state.book.getScope());
+    assert.equal(raced.status, 'awaiting_confirmation');
+    // A different window confirms while this replica still shows the old balance.
+    await state.session.remote.confirmCommand(raced.command, { reviewVersion: raced.reviewVersion, confirmationToken: raced.confirmationToken });
+    assert.equal((await state.book.read('getMember', opening.id)).balanceCents, '500');
+    assert.equal((await state.book.financial.link(raced.commandId, originalId)).entryId, raced.commandId);
+    assert.equal(state.book.state.financialReview, null);
+    assert.equal((await state.book.read('getMember', opening.id)).balanceCents, '250');
+    assert.equal((await ledger.listLedger(owner)).items.length, 3);
   } finally { await state.book.dispose(); }
 });
 

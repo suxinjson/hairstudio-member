@@ -75,7 +75,12 @@ test('HTTP queues a 5,203-row XLSX, preserves one SQL snapshot under writes and 
     await Promise.race([entered, work.then(() => assert.fail('export worker did not open the expected SQL page'))]);
     await second.tick();
     assert.equal((await current()).state, 'running');
-    const write = await jobs.executeCommand(owner.identity, { ...capture(owner), type: 'recharge', memberId: member.id, expectedAccountVersion: '5204', actualPayCents: '99' });
+    const command = { ...capture(owner), type: 'recharge', memberId: member.id, expectedAccountVersion: '5204', actualPayCents: '99' };
+    const review = await jobs.executeCommand(owner.identity, command);
+    assert.equal(review.status, 'awaiting_confirmation');
+    assert.equal((await jobs.getMember(owner.identity, member.id)).balanceCents, '5204');
+    const write = await jobs.decideCommand(owner.identity, { action: 'confirm', command,
+      reviewVersion: review.reviewVersion, confirmationToken: review.confirmationToken });
     assert.equal(write.balanceAfterCents, '5303');
     await jobs.updateMember(owner.identity, member.id, { name: '更名后', expectedVersion: '0' }, capture(owner));
   } finally { resume(); await work; await Promise.all([writer.close(), second.close()]); }

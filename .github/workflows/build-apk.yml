@@ -125,6 +125,15 @@ jobs:
         MEMBER_TEST_DATABASE_DISPOSABLE: '1'
       run: npm run refactor:test:postgres
 
+    - name: 保存失败的关系化验收日志
+      if: ${{ failure() }}
+      uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      with:
+        name: relational-test-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+        path: output/refactor-v2/
+        if-no-files-found: ignore
+        retention-days: 14
+
     - name: 4b. 关系化运行依赖与部署审计
       run: npm run refactor:audit
 

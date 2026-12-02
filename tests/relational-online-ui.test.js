@@ -252,6 +252,32 @@ test('a recent recharge from another device opens a persistent review; Escape pr
   assert.equal(requests.filter(row => row.path.includes('/command-intents/') && row.path.endsWith('/confirm')).length, 1);
 });
 
+test('a stale confirmation dialog cannot approve the new balance reviewed in another browser window', async () => {
+  const ledger = service.relational, book = await ledger.getBook(storeA.actor);
+  await ledger.executeCommand(storeA.actor, { ...book, id: randomUUID(), type: 'recharge', memberId: 'ui-member', expectedAccountVersion: '0', actualPayCents: '500' });
+  await api.login(storeA.username, password); await ui.mount(Cashier); await waitFor(() => has(storeA.name));
+  (await reviewRecharge('1.01')).click(); await waitFor(() => document.querySelector('.financial-dialog'));
+  const key = Object.keys(localStorage).find(value => value.startsWith('hairstudio_financial:'));
+  const saved = JSON.parse(localStorage.getItem(key)), shown = saved.response;
+  const actor = await service.authenticate(api.accessToken.value);
+  const other = { ...book, id: randomUUID(), type: 'recharge', memberId: 'ui-member', expectedAccountVersion: '1', actualPayCents: '200' };
+  const otherReview = await ledger.executeCommand(storeA.actor, other);
+  await ledger.decideCommand(storeA.actor, { action: 'confirm', command: other, reviewVersion: otherReview.reviewVersion, confirmationToken: otherReview.confirmationToken });
+  const latest = await ledger.decideCommand(actor, { action: 'review', command: saved.command });
+  localStorage.setItem(key, JSON.stringify({ ...saved, response: latest }));
+  assert.ok(document.querySelector('.financial-dialog').textContent.includes('当前余额 ¥17.34'));
+  ui.button('已核实另一笔收款，继续充值').click();
+  await waitFor(() => has('核对信息已更新，本次尚未执行'));
+  assert.equal((await snapshot()).member.balanceCents, '1934');
+  assert.equal((await snapshot()).entries.length, 2);
+  const sent = requests.find(row => row.path.includes('/command-intents/') && row.path.endsWith('/confirm'));
+  assert.deepEqual(JSON.parse(sent.body), { command: saved.command, reviewVersion: shown.reviewVersion, confirmationToken: shown.confirmationToken });
+  assert.ok(document.querySelector('.financial-dialog').textContent.includes('当前余额 ¥19.34'));
+  ui.button('已核实另一笔收款，继续充值').click(); await waitFor(() => has('已查到这笔完成'));
+  assert.equal((await snapshot()).member.balanceCents, '2045');
+  assert.equal((await snapshot()).entries.length, 3);
+});
+
 test('switching menus preserves bounded member results instead of reloading the page', async () => {
   await api.login(storeA.username, password); await ui.mount(Cashier); await waitFor(() => has(storeA.name));
   const reads = () => requests.filter(row => row.path.startsWith('/api/v2/members?')).length;
