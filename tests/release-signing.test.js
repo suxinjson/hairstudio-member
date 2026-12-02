@@ -175,16 +175,16 @@ test('Android repository rate limits and transient HTTP errors retry the origina
       assert.equal(new Set(result.calls).size, 1);
       assert.ok(result.calls[0].includes(':app:assemble' + (variant === 'release' ? 'Release' : 'Debug')));
       assert.ok(result.calls[0].includes(':app:testDebugUnitTest :app:compileDebugAndroidTestJavaWithJavac'));
-      assert.deepEqual(result.waits, ['30', '60']);
+      assert.deepEqual(result.waits, ['60', '120']);
     }
   }
 });
 
-test('persistent Android dependency rate limits stop after three attempts and preserve the Gradle exit code', { skip: !bashAvailable }, t => {
-  const result = runGradleAttempts(t, Array(3).fill({ status: 7, output: repositoryFailure(429) }));
+test('persistent Android dependency rate limits stop after five attempts and preserve the Gradle exit code', { skip: !bashAvailable }, t => {
+  const result = runGradleAttempts(t, Array(5).fill({ status: 7, output: repositoryFailure(429) }));
   assert.equal(result.status, 7, result.stdout + result.stderr);
-  assert.equal(result.calls.length, 3);
-  assert.deepEqual(result.waits, ['30', '60']);
+  assert.equal(result.calls.length, 5);
+  assert.deepEqual(result.waits, ['60', '120', '180', '240']);
 });
 
 test('Java, test, signing, authorization and missing-artifact errors fail without a retry', { skip: !bashAvailable }, t => {
@@ -198,7 +198,7 @@ test('Java, test, signing, authorization and missing-artifact errors fail withou
   const changed = runGradleAttempts(t, [{ status: 7, output: repositoryFailure(429) }, { status: 9, output: ':app:compileReleaseJavaWithJavac FAILED' }]);
   assert.equal(changed.status, 9, changed.stdout + changed.stderr);
   assert.equal(changed.calls.length, 2);
-  assert.deepEqual(changed.waits, ['30']);
+  assert.deepEqual(changed.waits, ['60']);
 });
 
 test('failure to capture the Android build log cannot turn the pipeline into a success', { skip: !bashAvailable }, t => {
