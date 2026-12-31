@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Smile member card. Keep the 128-unit artwork inside the adaptive icon safe circle. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFFFFF" android:pathData="M32,34 L76,34 Q82,34 82,40 L82,68 Q82,74 76,74 L32,74 Q26,74 26,68 L26,40 Q26,34 32,34 Z" />
-    <path android:fillColor="#6366F1" android:pathData="M26,43 H82 V51 H26 Z" />
-    <path android:fillColor="#FBBF24" android:pathData="M34,58 H44 V66 H34 Z" />
-    <path android:fillColor="#94A3B8" android:pathData="M51,61 H57 V65 H51 Z M61,61 H67 V65 H61 Z M71,61 H75 V65 H71 Z" />
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="22" android:translateY="22" android:scaleX="0.5" android:scaleY="0.5">
+        <path android:fillColor="#DAFA60" android:pathData="M21 48v-2c0-7 4-12 11-14l42-12c9-2 15 1 17 10l2 9H34q-8 0-13 9Z" />
+        <path android:fillColor="#FFFCEE" android:pathData="M33 45H95A15 15 0 0 1 110 60V91A15 15 0 0 1 95 106H33A15 15 0 0 1 18 91V60A15 15 0 0 1 33 45Z" />
+        <path android:fillColor="#073F35" android:pathData="M37 64a5 5 0 0 1 10 0v5a5 5 0 0 1-10 0Z M73 64a5 5 0 0 1 10 0v5a5 5 0 0 1-10 0Z" />
+        <path android:strokeColor="#073F35" android:strokeWidth="7" android:strokeLineCap="round" android:pathData="M43 83c9 12 26 12 35 0" />
+        <path android:fillColor="#DAFA60" android:strokeColor="#073F35" android:strokeWidth="5" android:strokeLineJoin="round" android:pathData="M101 16q3 19 20 22-17 4-20 22-4-18-21-22 17-3 21-22Z" />
+    </group>
 </vector>

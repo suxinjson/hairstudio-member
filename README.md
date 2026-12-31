@@ -3,6 +3,7 @@
 单店会员、储值和收银。网页收银和商家后台走在线 PostgreSQL；Android 可绑定云端账本，或凭独立离线许可在手机 SQLite 中营业。**v2 候选已接通，当前尚未放行发布或切换真实业务。**
 
 - [文档总入口](docs/README.md)
+- [四档版本、定价与备份设计](docs/edition-design.md) · [实施与验收计划](docs/edition-roadmap.md)（规划中，云账本仍需联网记账）
 - [重构评估与正式切换](docs/relational-refactor-assessment.md) · [专项测试与发布门槛](docs/refactor-test-plan.md) · [实施台账](docs/refactor-implementation.md)
 - [云端部署](deploy/README.md) · [平台授权](docs/platform-operations.md) · [语音接入](deploy/voice-integration.md) · [APK 签名](deploy/github-apk.md)
 

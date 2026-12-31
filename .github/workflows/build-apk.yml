@@ -268,7 +268,7 @@ jobs:
       if: ${{ env.RELEASE_APPROVED == 'true' || env.SERVER_ONLY_APPROVED == 'true' }}
       run: |
         mkdir -p output_apk deploy_bundle
-        cp -r admin server src deploy docs Dockerfile compose.yaml package.json package-lock.json capacitor.config.json index.html vite.config.js .dockerignore vendor deploy_bundle/
+        cp -r admin server src public deploy docs Dockerfile compose.yaml package.json package-lock.json capacitor.config.json index.html vite.config.js .dockerignore vendor deploy_bundle/
         if [ "${SERVER_ONLY_APPROVED:-false}" = 'true' ]; then
           printf '%s\n' 'server' > deploy_bundle/deployment-mode.txt
         else

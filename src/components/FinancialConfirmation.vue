@@ -74,9 +74,13 @@ async function act(action) {
 /* 弹窗被 Teleport 到 #app，落在 .app-shell / .book-panel 之外，按钮样式必须自带（A-08）。 */
 .financial-dialog .book-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
 .financial-dialog .book-actions button { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; padding: 10px 16px; border: 1px solid #cbd5e1; border-radius: 12px; background: #fff; color: #334155; font-size: 15px; font-weight: 600; line-height: 1.35; text-align: center; cursor: pointer; }
-.financial-dialog .book-actions button:hover:not(:disabled) { background: #f1f5f9; border-color: #94a3b8; }
+@media (hover: hover) and (pointer: fine) {
+  .financial-dialog .book-actions button:hover:not(:disabled) { background: #f1f5f9; border-color: #94a3b8; }
+}
 .financial-dialog .book-actions button.book-primary { border-color: #105949; background: #167c68; color: #fff; font-weight: 700; }
-.financial-dialog .book-actions button.book-primary:hover:not(:disabled) { background: #116252; }
+@media (hover: hover) and (pointer: fine) {
+  .financial-dialog .book-actions button.book-primary:hover:not(:disabled) { background: #116252; }
+}
 .financial-dialog .book-actions button:disabled { opacity: 0.5; cursor: not-allowed; }
 .financial-dialog .book-actions button:focus-visible { outline: 3px solid #167c68; outline-offset: 2px; }
 .financial-dialog .book-alert { padding: 10px 12px; border: 1px solid #fce8b3; border-radius: 12px; background: #fffbf0; color: #7a3e00; }

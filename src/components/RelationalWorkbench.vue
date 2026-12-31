@@ -41,7 +41,7 @@
           v-for="view in ledgerViews" 
           :key="view.key" 
           type="button" 
-          class="ledger-tab-btn flex-1 flex flex-col items-center gap-1 py-2 px-3 rounded-xl text-xs font-bold transition-all"
+          class="ledger-tab-btn flex-1 flex flex-col items-center gap-1 py-2 px-3 rounded-xl text-xs font-bold transition-colors"
           :class="ledgerView === view.key ? 'bg-white text-emerald-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
           :aria-pressed="ledgerView === view.key"
           @click="ledgerView = view.key"
@@ -170,7 +170,7 @@
   <nav class="app-nav fixed bottom-0 left-0 right-0 z-30 bg-white/95 border-t border-slate-200/90 shadow-lg pb-gesture-safe" aria-label="主导航">
     <!-- 桌面侧边栏的品牌区（手机隐藏） -->
     <div class="app-nav-brand desktop-only" aria-hidden="true">
-      <span class="app-nav-brand-icon"><CreditCard :size="20" /></span>
+      <img src="/member-light.svg" alt="" width="36" height="36" class="app-nav-brand-icon" />
       <span class="app-nav-brand-name">会员管家</span>
     </div>
     <div class="grid h-16 max-w-lg mx-auto" :style="{ gridTemplateColumns: 'repeat(' + navigationCount + ', minmax(0, 1fr))' }">
@@ -223,7 +223,7 @@
 
 <script setup>
 import { computed, defineAsyncComponent, nextTick, reactive, ref, watch } from 'vue';
-import { UsersRound, ChartNoAxesCombined, Settings, Receipt, BarChart3, ChevronLeft, CreditCard, LayoutDashboard } from 'lucide-vue-next';
+import { UsersRound, ChartNoAxesCombined, Settings, Receipt, BarChart3, ChevronLeft, LayoutDashboard } from 'lucide-vue-next';
 import { useDesktop } from '../composables/useDesktop.js';
 import RelationalMembers from './RelationalMembers.vue';
 import RelationalLedger from './RelationalLedger.vue';

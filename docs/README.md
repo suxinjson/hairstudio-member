@@ -6,6 +6,8 @@
 
 | 要办的事 | 从这里开始 |
 | --- | --- |
+| 比较四档版本、建议定价、年费与备份保留期限 | [产品与授权设计](edition-design.md)（提案） |
+| 安排版本开发、备份恢复演练与专业版试点 | [分阶段实施与验收计划](edition-roadmap.md)（待执行） |
 | 定范围、停写、导入、回退 | [全量重构评估与切换方案](relational-refactor-assessment.md) |
 | 核对功能、不变量、性能、安全和发布条件 | [专项测试计划与发布门槛](refactor-test-plan.md) |
 | 查看当前候选版、运行命令和剩余阻断 | [重构实施台账](refactor-implementation.md) |

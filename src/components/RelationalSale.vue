@@ -12,9 +12,6 @@
       aria-labelledby="consume-sheet-title"
       @submit.prevent="review"
     >
-      <!-- 弹窗手柄 -->
-      <div class="w-12 h-1 bg-slate-300 rounded-full mx-auto mt-2 mb-1 shrink-0"></div>
-
       <header class="consume-header flex items-center justify-between px-4 py-2 border-b border-slate-100 shrink-0">
         <div class="consume-header-copy min-w-0">
           <h2 id="consume-sheet-title" class="modal-title text-base sm:text-lg font-black text-slate-900 flex items-center gap-1.5 m-0 truncate">
@@ -27,7 +24,7 @@
             {{ currentMember.phone ? ' · 手机尾号 ' + currentMember.phone.slice(-4) : ' · 未留手机号' }}
           </p>
         </div>
-        <button type="button" :disabled="busy" @click="requestClose" class="w-11 h-11 rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 flex items-center justify-center text-sm font-bold btn-press shrink-0" aria-label="关闭消费扣款">✕</button>
+        <button type="button" :disabled="busy" @click="requestClose" class="sheet-close" aria-label="关闭消费扣款"><X :size="20" aria-hidden="true" /></button>
       </header>
 
       <p v-if="error" class="mx-3.5 mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold" role="alert">{{ error }}</p>
@@ -107,7 +104,7 @@
               v-for="item in visibleServices"
               :key="item.id"
               type="button"
-              class="service-preset p-2 rounded-xl border text-left transition-all btn-press"
+              class="service-preset p-2 rounded-xl border text-left btn-press"
               :class="{ 'service-wide': item.wide }"
               :aria-pressed="quantities.has(item.id)"
               :aria-label="item.name + '，' + item.price + (quantities.has(item.id) ? '，已选' + quantities.get(item.id) + '次' : '')"
@@ -173,9 +170,6 @@
       aria-labelledby="recharge-sheet-title"
       @submit.prevent="review"
     >
-      <!-- 弹窗手柄 -->
-      <div class="w-12 h-1 bg-slate-300 rounded-full mx-auto mt-2 mb-1 shrink-0"></div>
-
       <header class="recharge-header flex items-center justify-between px-4 py-2 border-b border-slate-100 shrink-0">
         <div class="recharge-header-copy min-w-0">
           <h2 id="recharge-sheet-title" class="modal-title text-base sm:text-lg font-black text-slate-900 flex items-center gap-1.5 m-0 truncate">
@@ -188,7 +182,7 @@
             {{ currentMember.phone ? ' · 手机尾号 ' + currentMember.phone.slice(-4) : ' · 未留手机号' }}
           </p>
         </div>
-        <button type="button" :disabled="busy" @click="requestClose" class="w-11 h-11 rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 flex items-center justify-center text-sm font-bold btn-press shrink-0" aria-label="关闭会员充值">✕</button>
+        <button type="button" :disabled="busy" @click="requestClose" class="sheet-close" aria-label="关闭会员充值"><X :size="20" aria-hidden="true" /></button>
       </header>
 
       <p v-if="error" class="mx-4 mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold" role="alert">{{ error }}</p>
@@ -214,7 +208,7 @@
               v-for="plan in visiblePlans"
               :key="plan.id"
               type="button"
-              class="p-2.5 rounded-xl border text-left transition-all btn-press"
+              class="p-2.5 rounded-xl border text-left btn-press"
               :class="form.planId === plan.id ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs' : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'"
               :aria-pressed="form.planId === plan.id"
               @click="togglePlan(plan)"
@@ -282,7 +276,7 @@
               type="button"
               role="radio"
               :aria-checked="form.payment === method"
-              class="h-10 rounded-xl border text-xs font-bold transition-all btn-press"
+              class="h-10 rounded-xl border text-xs font-bold transition-colors btn-press"
               :class="form.payment === method ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'"
               @click="form.payment = method"
             >
@@ -330,7 +324,7 @@
     >
       <header class="flex items-center justify-between pb-2 border-b border-slate-100">
         <h3 id="reverse-sheet-title" class="text-base font-black text-slate-900 m-0">账务冲正</h3>
-        <button type="button" :disabled="busy" @click="requestClose" aria-label="关闭账务冲正" class="w-11 h-11 rounded-full bg-slate-100 text-slate-500 font-bold">✕</button>
+        <button type="button" :disabled="busy" @click="requestClose" aria-label="关闭账务冲正" class="sheet-close"><X :size="20" aria-hidden="true" /></button>
       </header>
       <p v-if="error" class="mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold" role="alert">{{ error }}</p>
       <p v-if="discardHint" class="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold" role="status">{{ discardHint }}</p>
@@ -366,7 +360,7 @@
         aria-modal="true" 
         aria-labelledby="confirm-modal-title"
       >
-        <div class="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center font-black text-2xl shadow-xs"
+        <div class="sale-review-icon w-12 h-12 rounded-2xl mx-auto flex items-center justify-center font-black text-2xl shadow-xs"
           :class="isPreviewDebt ? 'bg-rose-100 text-rose-600' : type === 'consume' ? 'bg-amber-100 text-amber-700' : type === 'reverse' ? 'bg-purple-100 text-purple-700' : 'bg-emerald-100 text-emerald-700'">
           <TriangleAlert v-if="isPreviewDebt" :size="26" aria-hidden="true" />
           <CreditCard v-else :size="26" aria-hidden="true" />
@@ -455,7 +449,7 @@
 
 <script setup>
 import { computed, nextTick, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue';
-import { CreditCard, TriangleAlert } from 'lucide-vue-next';
+import { CreditCard, TriangleAlert, X } from 'lucide-vue-next';
 import { consumptionLineName, displayAbsoluteCents, displayCents, formatYuan, formatYuanAbs, suggestedGift, yuanCents } from '../relational-presentation.js';
 import { createRecharge, createConsumption, createReversal, applyFinancialCommand } from '../ledger-domain.js';
 import { consumptionSummary, prepareSale } from '../relational-sales.js';
@@ -800,7 +794,7 @@ async function commit() {
 .consume-amount-input { display: none; width: 100%; min-width: 0; }
 .consume-sheet .consume-amount-input-visible { display: block; }
 .consume-amount-input::placeholder { color: #96795c; }
-.consume-sheet .consume-amount-panel:focus-within { border-color: #be701f; box-shadow: 0 0 0 3px #d990351a; }
+.consume-sheet .consume-amount-panel:has(input:focus) { border-color: #be701f; box-shadow: 0 0 0 3px #d990351a; }
 .consume-sheet .consume-amount-panel input.consume-amount-input:focus-visible { outline: none; }
 .toggle-keypad { display: none; }
 .consume-sheet .consume-review { width: 100%; display: none; min-height: 48px; border-radius: 12px; color: white; font-weight: 700; background: #a24a0c; }
@@ -828,6 +822,8 @@ async function commit() {
 .sale-review-items li strong { flex: none; }
 .sale-item-quantity button { color: #095d50; background: white; font-size: 19px; }
 .recharge-options button { min-width: 0; overflow-wrap: anywhere; }
+.recharge-options button:not([aria-pressed="true"]):active { background: #e3f5ed; }
+.consume-sheet .service-preset:not([aria-pressed="true"]):active { background: #fff1dd; }
 .recharge-options button:only-child { grid-column: span 2; display: flex; align-items: center; gap: 12px; }
 .recharge-options button[aria-pressed="true"] { background: #e4f6ee; border-color: #16826d; color: #07644e; box-shadow: inset 0 0 0 1px #16826d; }
 .recharge-content .recharge-totals { border-radius: 12px; padding: 12px; background: #eff8f4; }
@@ -837,7 +833,9 @@ async function commit() {
 .consume-sheet .service-preset-price { display: flex; flex-wrap: wrap; gap: 4px; }
 .service-preset-price span { font-size: 12px; color: #874213; }
 .consume-sheet .service-preset[aria-pressed="true"] { box-shadow: inset 0 0 0 1px #b76217; background: #fff1dc; color: #863b0a; border-color: #b76217; }
-.consume-sheet .service-preset:hover { border-color: #b76217; }
+@media (hover: hover) and (pointer: fine) {
+  .consume-sheet .service-preset:hover { border-color: #b76217; }
+}
 .service-preset .service-preset-price { color: #994810; font-size: 15px; }
 .consume-sheet .sale-items li, .sale-review-items li { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .sale-item-quantity { display: flex; align-items: center; gap: 10px; }
@@ -845,7 +843,7 @@ async function commit() {
 .recharge-sheet .recharge-totals { color: #52635d; font-size: 14px; }
 .recharge-totals strong { color: #086651; font-size: 19px; }
 .recharge-sheet .recharge-input-box .recharge-currency-input { font-size: 21px; font-weight: 700; }
-.sale-review { --tone: #087661; max-height: calc(100dvh - 48px); overflow-y: auto; overscroll-behavior: contain; }
+.sale-review { --tone: #087661; max-height: calc(100dvh - 48px); overflow-y: auto; overscroll-behavior: var(--scroll-boundary, contain); }
 .sale-review-consume { --tone: #a2490d; }
 .sale-review-reverse { --tone: #7636b0; }
 .sale-review-debt { --tone: #b42342; border: 2px solid var(--tone); }
@@ -862,7 +860,7 @@ async function commit() {
   .app-modal-backdrop .consume-sheet, .app-modal-backdrop .recharge-sheet { height: min(92dvh,860px); }
   .app-modal-backdrop .consume-sheet:has(.service-picker):not(:has(.consume-keypad)), .app-modal-backdrop .recharge-sheet { height: min(84dvh,760px); }
   .app-modal-backdrop :is(.consume-header,.recharge-header) { padding: 8px 14px; }
-  .app-modal-backdrop :is(.consume-content,.recharge-content) { padding-inline: 14px; overscroll-behavior: contain; }
+  .app-modal-backdrop :is(.consume-content,.recharge-content) { padding-inline: 14px; overscroll-behavior: var(--scroll-boundary, contain); }
   .consume-content > label > span, .recharge-content label > span, .service-picker > div:first-child > span { font-size: 14px; color: #354e49; }
   .app-modal-backdrop :is(.consume-footer,.recharge-footer) { padding: 10px 12px max(10px,var(--safe-bottom,0px)); }
   .recharge-content > p:first-child { margin-bottom: 12px; }
@@ -890,7 +888,6 @@ async function commit() {
   .app-modal-backdrop .consume-footer :deep(.keypad-key) { height: 44px; }
 }
 @media (min-width: 1024px) {
-  .consume-sheet > .w-12, .recharge-sheet > .w-12 { display: none; }
   .consume-sheet .consume-header, .recharge-sheet .recharge-header { padding: 16px 20px; }
   .consume-sheet .consume-content, .recharge-sheet .recharge-content { padding-inline: 20px; }
   .consume-sheet .consume-amount-panel { margin: 12px 20px; }
@@ -906,6 +903,11 @@ async function commit() {
   .consume-sheet:not(.keypad-expanded):has(.consume-amount-input-visible) .consume-review { display: block; }
 }
 @media (max-height: 480px) {
+  .sale-review.feedback-dialog { padding: 12px 16px; }
+  .sale-review .sale-review-icon { display: none; }
+  .sale-review h3 { margin-top: 0; }
+  .sale-review .feedback-amount { padding: 8px 12px; margin-top: 8px; }
+  .sale-review .sale-review-actions { margin-top: 10px; }
   .toggle-keypad, .consume-sheet .consume-keypad { display: none; }
   .consume-sheet .consume-review { display: block; }
   .consume-sheet .consume-amount-input:not([readonly]) { display: block; }

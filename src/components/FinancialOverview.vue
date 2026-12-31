@@ -673,12 +673,14 @@ onScopeDispose(() => {
   padding: 1rem;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: transform 150ms ease, box-shadow 150ms ease;
 }
 
-.insight-card:hover {
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.07);
-  transform: translateY(-1px);
+@media (hover: hover) and (pointer: fine) {
+  .insight-card:hover {
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.07);
+    transform: translateY(-1px);
+  }
 }
 
 .insight-title {
@@ -780,8 +782,10 @@ onScopeDispose(() => {
   outline-offset: 2px;
 }
 
-.ranking-item.clickable:hover {
-  background: #f1f5f9;
+@media (hover: hover) and (pointer: fine) {
+  .ranking-item.clickable:hover {
+    background: #f1f5f9;
+  }
 }
 
 .rank {
@@ -850,8 +854,10 @@ onScopeDispose(() => {
   transition: background 0.2s;
 }
 
-.insight-action:hover {
-  background: #f0fdf4;
+@media (hover: hover) and (pointer: fine) {
+  .insight-action:hover {
+    background: #f0fdf4;
+  }
 }
 
 /* 快捷入口 */
@@ -873,7 +879,7 @@ onScopeDispose(() => {
   font-weight: 700;
   border: none;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 120ms ease, transform 120ms ease;
 }
 
 .action-btn.primary {
@@ -882,9 +888,11 @@ onScopeDispose(() => {
   box-shadow: 0 2px 4px rgba(16, 185, 129, 0.2);
 }
 
-.action-btn.primary:hover {
-  background: #065f46;
-  box-shadow: 0 4px 6px rgba(16, 185, 129, 0.3);
+@media (hover: hover) and (pointer: fine) {
+  .action-btn.primary:hover {
+    background: #065f46;
+    box-shadow: 0 4px 6px rgba(16, 185, 129, 0.3);
+  }
 }
 
 .action-btn.primary:active {
@@ -897,8 +905,10 @@ onScopeDispose(() => {
   border: 2px solid #10b981;
 }
 
-.action-btn.secondary:hover {
-  background: #f0fdf4;
+@media (hover: hover) and (pointer: fine) {
+  .action-btn.secondary:hover {
+    background: #f0fdf4;
+  }
 }
 
 .action-btn.secondary:active {

@@ -1,14 +1,14 @@
 <template>
   <div class="platform" @pointerdown="touch" @pointermove="touch" @keydown="touch" @wheel.passive="touch" @scroll.capture="touch">
     <div v-if="!user" class="login-layout">
-      <section class="login-intro"><span class="brand"><ShieldCheck :size="24" /> MEMBER / PLATFORM</span><h1>全门店管理，<br />清晰的权限边界。</h1><p>面向平台管理员、运营人员与开发者的独立控制台。集中管理门店、商业授权、账号与审计记录。</p><div class="intro-note">平台身份与商家身份独立<br />所有管理变更均保留审计记录</div></section>
+      <section class="login-intro"><span class="brand"><img src="/member-light.svg" alt="" width="34" height="34" /> MEMBER / PLATFORM</span><h1>全门店管理，<br />清晰的权限边界。</h1><p>面向平台管理员、运营人员与开发者的独立控制台。集中管理门店、商业授权、账号与审计记录。</p><div class="intro-note">平台身份与商家身份独立<br />所有管理变更均保留审计记录</div></section>
       <section class="login-card"><span class="eyebrow">平台控制台</span><h2>登录平台账号</h2><p>请使用平台管理员分配的账号。</p>
         <form @submit.prevent="login"><label>账号<input v-model.trim="loginForm.username" required autocomplete="username" maxlength="64" /></label><label>密码<input v-model="loginForm.password" required type="password" autocomplete="current-password" maxlength="128" /></label><button class="primary" :disabled="busy">{{ busy ? '正在验证…' : '登录控制台' }}</button></form>
         <p v-if="error" class="error" role="alert">{{ error }}</p><a href="/admin/">前往商家经营后台 →</a><small>首次部署请由运维运行首位平台管理员初始化命令，无公开注册入口。</small>
       </section>
     </div>
     <div v-else class="workspace">
-      <aside><div class="brand"><ShieldCheck :size="23" /><span>会员管家<small>平台控制台</small></span></div><nav aria-label="平台管理导航"><button v-for="item in navigation" :key="item.key" :class="{ active: tab === item.key }" :aria-current="tab === item.key ? 'page' : undefined" @click="navigate(item.key)"><component :is="item.icon" :size="18" />{{ item.label }}</button></nav><div class="operator"><strong>{{ user.displayName }}</strong><small>{{ roleNames[user.role] }}</small><button @click="logout" :disabled="busy">退出平台账号</button></div></aside>
+      <aside><div class="brand"><img src="/member-light.svg" alt="" width="34" height="34" /><span>会员管家<small>平台控制台</small></span></div><nav aria-label="平台管理导航"><button v-for="item in navigation" :key="item.key" :class="{ active: tab === item.key }" :aria-current="tab === item.key ? 'page' : undefined" @click="navigate(item.key)"><component :is="item.icon" :size="18" />{{ item.label }}</button></nav><div class="operator"><strong>{{ user.displayName }}</strong><small>{{ roleNames[user.role] }}</small><button @click="logout" :disabled="busy">退出平台账号</button></div></aside>
       <div class="work-area"><header><div><span class="eyebrow">平台 / {{ currentTitle }}</span><h1>{{ currentTitle }}</h1></div><span class="scope">跨门店 · 平台权限</span></header>
         <main><p v-if="idleWarning" class="error idle-warning" role="alert">{{ idleWarning }} 秒后将因长时间未操作自动退出平台账号。<button type="button" @click="touch">继续使用</button></p><p v-if="error" class="error" role="alert">{{ error }}</p><p v-if="message" class="success" role="status">{{ message }}</p>
           <template v-if="tab === 'stores'">
@@ -35,7 +35,7 @@
 </template>
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue';
-import { ShieldCheck, Store, ScrollText, UsersRound, Server, KeyRound } from 'lucide-vue-next';
+import { Store, ScrollText, UsersRound, Server, KeyRound } from 'lucide-vue-next';
 import { PlatformClient } from './api/platform-client.js';
 import { LICENSE_FEATURES } from '../../src/license-policy.js';
 const api = new PlatformClient();

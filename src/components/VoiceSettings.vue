@@ -466,6 +466,8 @@ onUnmounted(() => {
 .voice-switch[aria-checked="true"] .voice-switch-track > span { transform: translateX(20px); }
 .voice-advanced { border: 1px solid #e2e8f0; border-radius: 14px; background: #f8fafc; padding: 4px 12px 12px; }
 .voice-advanced > summary { min-height: 44px; padding-block: 8px; font-size: 14px; font-weight: 600; color: #167c68; cursor: pointer; }
-.voice-advanced > summary:hover { color: #0f5f4f; }
+@media (hover: hover) and (pointer: fine) {
+  .voice-advanced > summary:hover { color: #0f5f4f; }
+}
 .voice-advanced[open] > summary { margin-bottom: 8px; }
 </style>

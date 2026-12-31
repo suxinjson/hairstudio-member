@@ -70,6 +70,10 @@
 
 依赖锁的 [生产审计](../output/refactor-v2/validation-20261120/npm-audit-export-runtime.json) 与 [含开发依赖审计](../output/refactor-v2/validation-20261120/npm-audit-export-full.json) 的 registry 回报均为 0；这些报告来自 package-lock 未变的前序候选。Gradle、镜像及目标链路安全，以及异步导出和增长归档与正常收银同时运行的资源影响，仍由目标验收覆盖。
 
+## 后续产品规划
+
+[四档版本设计](edition-design.md)与[实施计划](edition-roadmap.md)单独跟踪授权、年费、托管备份和专业版试点。各阶段尚待开发与验收，当前候选继续按下列顺序放行。
+
 ## 剩余工作与放行顺序
 
 按 [目标环境验收执行单](refactor-target-acceptance.md) 移交隔离服务、施压端、测试机和负责签收的人员。

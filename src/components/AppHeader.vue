@@ -5,7 +5,7 @@
       <!-- 标题行与新建按钮 -->
       <div class="header-row flex items-center justify-between gap-2.5">
         <div class="header-brand flex items-center gap-2.5 min-w-0 flex-1">
-          <span class="brand-icon w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-600 text-white flex items-center justify-center font-black text-lg shadow-xs shrink-0" aria-hidden="true"><CreditCard :size="22" /></span>
+          <img src="/member.svg" alt="" width="36" height="36" class="brand-icon shrink-0" />
           <div class="brand-copy min-w-0">
             <h1 class="brand-title text-base font-black text-slate-900 tracking-tight m-0 truncate leading-tight" :aria-label="storeName || '会员管家'" :title="storeName || '会员管家'">
               {{ storeName || '会员管家' }}
@@ -39,7 +39,7 @@
             @click="emit('create-member')"
             :disabled="hasStorageError || !canCreateMember"
             :aria-describedby="createMemberHint ? 'header-create-member-hint' : undefined"
-            class="register-member h-11 px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:from-emerald-700 text-white text-xs font-black rounded-xl shadow-xs flex items-center gap-1 btn-press transition-all shrink-0"
+            class="register-member h-11 px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:from-emerald-700 text-white text-xs font-black rounded-xl shadow-xs flex items-center gap-1 btn-press transition-colors shrink-0"
             aria-label="新增会员"
           >
             <UserRoundPlus :size="17" aria-hidden="true" />
@@ -99,7 +99,7 @@
 
 <script setup>
 import { computed, watch } from 'vue';
-import { Bell, Search, CreditCard, UserRoundPlus } from 'lucide-vue-next';
+import { Bell, Search, UserRoundPlus } from 'lucide-vue-next';
 import CustomerFilter from './CustomerFilter.vue';
 
 const props = defineProps({

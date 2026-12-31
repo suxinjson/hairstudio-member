@@ -230,11 +230,13 @@ defineExpose({ isExpanded });
   border-radius: 1rem;
   padding: 1rem;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-  transition: all 0.2s;
+  transition: box-shadow 160ms ease;
 }
 
-.transaction-card:hover {
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.07);
+@media (hover: hover) and (pointer: fine) {
+  .transaction-card:hover {
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.07);
+  }
 }
 
 .transaction-card.expanded {
@@ -531,8 +533,10 @@ defineExpose({ isExpanded });
   padding: 0.25rem 0;
 }
 
-.tech-info summary:hover {
-  color: #065f46;
+@media (hover: hover) and (pointer: fine) {
+  .tech-info summary:hover {
+    color: #065f46;
+  }
 }
 
 .tech-list {
@@ -588,7 +592,7 @@ defineExpose({ isExpanded });
   font-weight: 700;
   border: none;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 120ms ease, transform 120ms ease;
 }
 
 .btn-reverse {
@@ -597,8 +601,10 @@ defineExpose({ isExpanded });
   border: 1px solid rgb(196 181 253);
 }
 
-.btn-reverse:hover:not(:disabled) {
-  background: rgb(237 233 254);
+@media (hover: hover) and (pointer: fine) {
+  .btn-reverse:hover:not(:disabled) {
+    background: rgb(237 233 254);
+  }
 }
 
 .btn-reverse:disabled {
@@ -612,30 +618,24 @@ defineExpose({ isExpanded });
   border: 1px solid #10b981;
 }
 
-.btn-copy:hover {
-  background: #f0fdf4;
+@media (hover: hover) and (pointer: fine) {
+  .btn-copy:hover {
+    background: #f0fdf4;
+  }
 }
 
 .btn-reverse:active, .btn-copy:active {
   transform: translateY(1px);
 }
 
-/* 展开动画 */
-.expand-enter-active, .expand-leave-active {
-  transition: all 0.3s ease;
-  overflow: hidden;
-}
-
-.expand-enter-from, .expand-leave-to {
-  opacity: 0;
-  max-height: 0;
-  margin-top: 0;
-  padding-top: 0;
-}
-
-.expand-enter-to, .expand-leave-from {
-  opacity: 1;
-  max-height: 1000px;
+/* Let long receipts use their full natural height without animating a guessed limit. */
+.card-main:active { opacity: .76; }
+.expand-enter-active { transition: opacity 155ms ease, transform 155ms ease-out; }
+.expand-leave-active { transition: opacity 95ms ease; pointer-events: none; }
+.expand-enter-from { opacity: 0; transform: translateY(-5px); }
+.expand-leave-to { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .expand-enter-active, .expand-leave-active { transition: none; }
 }
 
 @media (max-width: 640px) {

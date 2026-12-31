@@ -1,7 +1,7 @@
 <template>
   <div class="access-panel">
     <div class="access-brand">
-      <h1 class="access-wordmark"><span><CreditCard :size="24" aria-hidden="true" /></span>会员管家</h1>
+      <h1 class="access-wordmark"><img src="/member-light.svg" alt="" width="43" height="43" />会员管家</h1>
       <p>{{ section }}</p>
       <svg class="access-art" viewBox="0 0 420 320" fill="none" aria-hidden="true" focusable="false">
         <defs>
@@ -33,7 +33,6 @@
 </template>
 
 <script setup>
-import { CreditCard } from 'lucide-vue-next';
 defineProps({ section: { type: String, required: true } });
 </script>
 
@@ -57,7 +56,7 @@ defineProps({ section: { type: String, required: true } });
   mask-image: linear-gradient(transparent 10%, black 90%);
 }
 .access-wordmark { margin: 0; color: inherit; display: flex; align-items: center; gap: 12px; font-size: 25px; font-weight: 750; letter-spacing: .05em; }
-.access-wordmark span { display: grid; place-items: center; width: 43px; height: 43px; color: #c6ffec; border: 1px solid #c6ffec44; background: #ffffff12; border-radius: 13px; }
+.access-wordmark img { flex: none; }
 .access-brand p { margin: 14px 0 0 2px; font-size: 15px; color: #c3eae1; letter-spacing: .12em; }
 .access-art { position: absolute; width: 96%; left: 2%; bottom: 8%; filter: drop-shadow(0 17px 14px #022e2859); }
 .access-form { min-width: 0; padding: 50px clamp(32px, 5vw, 64px); align-self: center; }
@@ -77,7 +76,9 @@ defineProps({ section: { type: String, required: true } });
   width: 100%; min-height: 48px; background: #087862; box-shadow: 0 4px 12px #06725820;
   font-size: 16px; font-weight: 700; border-radius: 11px; color: white;
 }
-.access-form form.auth-panel button.book-primary:hover:not(:disabled), .access-form form button.access-submit:hover:not(:disabled) { background: #065f50; }
+@media (hover: hover) and (pointer: fine) {
+  .access-form form.auth-panel button.book-primary:hover:not(:disabled), .access-form form button.access-submit:hover:not(:disabled) { background: #065f50; }
+}
 .access-form > [role="alert"] { margin-bottom: 16px; font-size: 14px; }
 .access-links { margin-top: 24px; padding-top: 18px; border-top: 1px solid #e4ebe8; font-size: 13px; color: #586e69; }
 .access-links a { color: #096e5b; font-weight: 650; text-decoration: underline; text-underline-offset: 4px; margin-left: 6px; }
@@ -87,7 +88,7 @@ defineProps({ section: { type: String, required: true } });
   .access-brand { padding: 24px; min-height: 126px; }
   .access-brand p { margin-top: 8px; font-size: 13px; }
   .access-wordmark { font-size: 20px; gap: 9px; }
-  .access-wordmark span { width: 35px; height: 35px; border-radius: 10px; }
+  .access-wordmark img { width: 35px; height: 35px; }
   .access-art { left: auto; right: -7%; bottom: -17%; width: 52%; max-width: 200px; }
   .access-form { padding: 28px 24px 24px; }
   .access-form h2 { font-size: 22px; margin-bottom: 2px; }

@@ -86,5 +86,7 @@ function insertVar(type, variable) {
 <style scoped>
 .voice-template { margin-top: 4px; }
 .voice-template > summary { min-height: 44px; padding-block: 8px; font-size: 14px; font-weight: 600; color: #167c68; cursor: pointer; }
-.voice-template > summary:hover { color: #0f5f4f; }
+@media (hover: hover) and (pointer: fine) {
+  .voice-template > summary:hover { color: #0f5f4f; }
+}
 </style>

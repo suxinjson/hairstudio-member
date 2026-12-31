@@ -37,7 +37,7 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         installSafeViewport();
         resetSystemBars();
-        resetWebViewTextZoom();
+        applyWebViewSettings();
     }
 
     @Override
@@ -46,7 +46,7 @@ public class MainActivity extends BridgeActivity {
         configuration.fontScale = 1.0f;
         super.onConfigurationChanged(configuration);
         resetSystemBars();
-        resetWebViewTextZoom();
+        applyWebViewSettings();
     }
 
     @Override
@@ -54,7 +54,7 @@ public class MainActivity extends BridgeActivity {
         super.onResume();
         resetSystemBars();
         // 部分系统 WebView 从设置返回时会重新应用文字缩放。
-        resetWebViewTextZoom();
+        applyWebViewSettings();
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
@@ -97,9 +97,12 @@ public class MainActivity extends BridgeActivity {
         if (content != null) ViewCompat.requestApplyInsets(content);
     }
 
-    private void resetWebViewTextZoom() {
+    private void applyWebViewSettings() {
         if (getBridge() == null) return;
         WebView webView = getBridge().getWebView();
-        if (webView != null) webView.getSettings().setTextZoom(100);
+        if (webView == null) return;
+        webView.getSettings().setTextZoom(100);
+        // 列表到达边界后继续拖动时，避免系统把整个 WebView 连同固定导航一起拉伸。
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
     }
 }

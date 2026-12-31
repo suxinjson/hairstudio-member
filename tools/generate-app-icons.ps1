@@ -1,46 +1,76 @@
-# Recreate the generic member card assets without changing the application ID.
-Add-Type -AssemblyName System.Drawing
-$resourceRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../android/app/src/main/res'))
-function New-RoundedRect($x, $y, $width, $height, $radius) {
-    $path = New-Object System.Drawing.Drawing2D.GraphicsPath
-    $diameter = $radius * 2
-    $path.AddArc($x, $y, $diameter, $diameter, 180, 90)
-    $path.AddArc($x + $width - $diameter, $y, $diameter, $diameter, 270, 90)
-    $path.AddArc($x + $width - $diameter, $y + $height - $diameter, $diameter, $diameter, 0, 90)
-    $path.AddArc($x, $y + $height - $diameter, $diameter, $diameter, 90, 90)
-    $path.CloseFigure()
-    return ,$path
-}
-$colors = @{}
-foreach ($pair in @(@('navy','#0F172A'), @('white','#FFFFFF'), @('indigo','#6366F1'), @('gold','#FBBF24'), @('gray','#94A3B8'))) {
-    $colors[$pair[0]] = New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml($pair[1]))
-}
+# Rasterize the same paths used by the Android adaptive launcher and splash.
+# Windows PowerShell -STA -File tools/generate-app-icons.ps1
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName PresentationCore
+Add-Type -AssemblyName WindowsBase
+$resourceRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../android/app/src/main/res'))
+[xml]$vector = Get-Content -Raw -LiteralPath (Join-Path $resourceRoot 'drawable/ic_member_card.xml')
+[xml]$colors = Get-Content -Raw -LiteralPath (Join-Path $resourceRoot 'values/ic_launcher_background.xml')
+$background = [Windows.Media.BrushConverter]::new().ConvertFromString($colors.resources.color.InnerText)
+$group = $vector.vector.group
+$android = 'http://schemas.android.com/apk/res/android'
+$art = [Windows.Media.DrawingGroup]::new()
+$draw = $art.Open()
 try {
-    $assets = Get-ChildItem -LiteralPath $resourceRoot -Recurse -File | Where-Object { $_.Name -in @('ic_launcher.png','ic_launcher_round.png','ic_launcher_foreground.png','splash.png') }
-    foreach ($asset in $assets) {
-        $original = [System.Drawing.Image]::FromFile($asset.FullName)
-        $width = $original.Width; $height = $original.Height; $original.Dispose()
-        $bitmap = New-Object System.Drawing.Bitmap $width, $height
-        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-        try {
-            $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-            $splash = $asset.Name -eq 'splash.png'
-            $foreground = $asset.Name -eq 'ic_launcher_foreground.png'
-            if ($splash) { $graphics.Clear([System.Drawing.Color]::White) }
-            elseif ($foreground) { $graphics.Clear([System.Drawing.Color]::Transparent) }
-            else { $graphics.Clear($colors.navy.Color) }
-            $size = [Math]::Min($width,$height)
-            if ($splash) { $size = $size * 0.32 }
-            $graphics.TranslateTransform(($width-$size)/2, ($height-$size)/2)
-            $graphics.ScaleTransform($size/108, $size/108)
-            if ($splash) { $tile = New-RoundedRect 0 0 108 108 22; $graphics.FillPath($colors.navy,$tile); $tile.Dispose() }
-            $card = New-RoundedRect 26 34 56 40 6
-            $graphics.FillPath($colors.white, $card); $card.Dispose()
-            $graphics.FillRectangle($colors.indigo,26,43,56,8)
-            $graphics.FillRectangle($colors.gold,34,58,10,8)
-            foreach ($x in @(51,61,71)) { $graphics.FillRectangle($colors.gray,$x,61,5,4) }
-            $bitmap.Save($asset.FullName,[System.Drawing.Imaging.ImageFormat]::Png)
-        } finally { $graphics.Dispose(); $bitmap.Dispose() }
+    foreach ($path in $group.path) {
+        $fill = $null
+        $pen = $null
+        if ($path.fillColor) { $fill = [Windows.Media.BrushConverter]::new().ConvertFromString($path.fillColor) }
+        if ($path.strokeColor) {
+            $brush = [Windows.Media.BrushConverter]::new().ConvertFromString($path.strokeColor)
+            $pen = [Windows.Media.Pen]::new($brush, [double]$path.strokeWidth)
+            $pen.StartLineCap = $pen.EndLineCap = [Windows.Media.PenLineCap]::Round
+            $pen.LineJoin = [Windows.Media.PenLineJoin]::Round
+        }
+        $draw.DrawGeometry($fill, $pen, [Windows.Media.Geometry]::Parse($path.GetAttribute('pathData', $android)))
     }
-    Write-Output ('Updated ' + $assets.Count + ' member card assets')
-} finally { foreach ($brush in $colors.Values) { $brush.Dispose() } }
+} finally { $draw.Close() }
+
+$assets = Get-ChildItem -LiteralPath $resourceRoot -Recurse -File | Where-Object {
+    $_.Name -in @('ic_launcher.png','ic_launcher_round.png','ic_launcher_foreground.png','splash.png')
+}
+foreach ($asset in $assets) {
+    $image = [Windows.Media.Imaging.BitmapFrame]::Create([Uri]::new($asset.FullName),
+        [Windows.Media.Imaging.BitmapCreateOptions]::IgnoreImageCache, [Windows.Media.Imaging.BitmapCacheOption]::OnLoad)
+    $width = $image.PixelWidth
+    $height = $image.PixelHeight
+    [double]$side = [Math]::Min($width,$height)
+    $visual = [Windows.Media.DrawingVisual]::new()
+    $canvas = $visual.RenderOpen()
+    try {
+        $foreground = $asset.Name -eq 'ic_launcher_foreground.png'
+        $round = $asset.Name -eq 'ic_launcher_round.png'
+        if ($asset.Name -eq 'splash.png') {
+            $canvas.DrawRectangle([Windows.Media.Brushes]::White, $null, [Windows.Rect]::new(0,0,$width,$height))
+            $side *= 0.32
+        }
+        $canvas.PushTransform([Windows.Media.TranslateTransform]::new(($width-$side)/2,($height-$side)/2))
+        if ($foreground) {
+            $unit = $side / [double]$vector.vector.viewportWidth
+            $canvas.PushTransform([Windows.Media.TranslateTransform]::new($unit*$group.translateX,$unit*$group.translateY))
+            $canvas.PushTransform([Windows.Media.ScaleTransform]::new($unit*$group.scaleX,$unit*$group.scaleY))
+        } else {
+            $radius = if ($round) { $side/2 } else { $side/4 }
+            $canvas.DrawRoundedRectangle($background,$null,[Windows.Rect]::new(0,0,$side,$side),$radius,$radius)
+            # Leave extra clearance for the star on circular launchers.
+            $scale = if ($round) { 0.88 } else { 1.0 }
+            $margin = $side * (1-$scale)/2
+            $canvas.PushTransform([Windows.Media.TranslateTransform]::new($margin,$margin))
+            $canvas.PushTransform([Windows.Media.ScaleTransform]::new($scale*$side/128,$scale*$side/128))
+        }
+        $canvas.DrawDrawing($art)
+        $canvas.Pop()
+        $canvas.Pop()
+        $canvas.Pop()
+    } finally { $canvas.Close() }
+    $bitmap = [Windows.Media.Imaging.RenderTargetBitmap]::new($width,$height,96,96,[Windows.Media.PixelFormats]::Pbgra32)
+    $bitmap.Render($visual)
+    $encoder = [Windows.Media.Imaging.PngBitmapEncoder]::new()
+    $encoder.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
+    $stream = [IO.MemoryStream]::new()
+    try {
+        $encoder.Save($stream)
+        [IO.File]::WriteAllBytes($asset.FullName,$stream.ToArray())
+    } finally { $stream.Dispose() }
+}
+Write-Output "Updated $($assets.Count) launcher and splash images"

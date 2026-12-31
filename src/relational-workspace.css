@@ -70,8 +70,10 @@
   transition: color 0.15s ease;
 }
 
-.book-cashier a:hover {
-  color: #0b4537;
+@media (hover: hover) and (pointer: fine) {
+  .book-cashier a:hover {
+    color: #0b4537;
+  }
 }
 
 /* 面板与卡片系统 */
@@ -173,15 +175,17 @@
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: background-color 130ms ease, color 130ms ease, border-color 130ms ease, transform 120ms ease;
 }
 
-.book-panel button:hover, .book-stack > button:hover {
-  background: #f8fafc;
-  border-color: #94a3b8;
+@media (hover: hover) and (pointer: fine) {
+  .book-panel button:hover, .book-stack > button:hover {
+    background: #f8fafc;
+    border-color: #94a3b8;
+  }
 }
 
-.book-panel button:active, .book-stack > button:active {
+.book-panel button:active:not(:disabled), .book-stack > button:active:not(:disabled) {
   transform: scale(0.98);
 }
 
@@ -193,9 +197,11 @@
   box-shadow: 0 2px 6px rgba(18, 99, 81, 0.25);
 }
 
-.book-panel button.book-primary:hover, .book-stack > button.book-primary:hover {
-  background: linear-gradient(180deg, #156d59 0%, #0d5243 100%);
-  box-shadow: 0 4px 10px rgba(18, 99, 81, 0.32);
+@media (hover: hover) and (pointer: fine) {
+  .book-panel button.book-primary:hover, .book-stack > button.book-primary:hover {
+    background: linear-gradient(180deg, #156d59 0%, #0d5243 100%);
+    box-shadow: 0 4px 10px rgba(18, 99, 81, 0.32);
+  }
 }
 
 /* 文本/链接按钮 */
@@ -210,9 +216,11 @@
   box-shadow: none;
 }
 
-.book-panel button.book-link:hover {
-  color: #0d4437;
-  text-decoration: underline;
+@media (hover: hover) and (pointer: fine) {
+  .book-panel button.book-link:hover {
+    color: #0d4437;
+    text-decoration: underline;
+  }
 }
 
 .book-panel button:disabled, .book-stack > button:disabled {
@@ -394,7 +402,7 @@
   align-items: center;
   justify-content: center;
   gap: 0.25rem;
-  transition: all 0.15s ease;
+  transition: background-color 130ms ease, color 130ms ease, border-color 130ms ease, transform 120ms ease;
   box-shadow: none;
 }
 
@@ -641,7 +649,7 @@
   font-weight: 600;
   color: #126351;
   cursor: pointer;
-  transition: all 0.12s ease;
+  transition: background-color 130ms ease, color 130ms ease, border-color 130ms ease, transform 120ms ease;
 }
 
 .chip-btn:active, .chip-btn[aria-pressed="true"] {
@@ -674,7 +682,7 @@
   color: #475569;
   border: 1px solid transparent;
   cursor: pointer;
-  transition: all 0.12s ease;
+  transition: background-color 130ms ease, color 130ms ease, border-color 130ms ease, transform 120ms ease;
 }
 
 .filter-tab-pill.active {

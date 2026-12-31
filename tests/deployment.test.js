@@ -338,7 +338,7 @@ test('server-only deployments fail a database readiness check without publishing
 
 test('the workflow deployment archive builds its Docker frontend without an Android project or preexisting files', { skip: !bashAvailable }, async t => {
   const directory = await fixture(t);
-  for (const name of ['admin', 'server', 'src', 'deploy', 'docs', 'Dockerfile', 'compose.yaml', 'package.json', 'package-lock.json', 'capacitor.config.json', 'index.html', 'vite.config.js', '.dockerignore', 'vendor']) {
+  for (const name of ['admin', 'server', 'src', 'public', 'deploy', 'docs', 'Dockerfile', 'compose.yaml', 'package.json', 'package-lock.json', 'capacitor.config.json', 'index.html', 'vite.config.js', '.dockerignore', 'vendor']) {
     await cp(join(root, name), join(directory, name), { recursive: true });
   }
   await mkdir(join(directory, 'output_apk'));
@@ -375,13 +375,15 @@ test('the workflow deployment archive builds its Docker frontend without an Andr
   // A production build competes with the other test files for CPU in CI.
   const built = run(buildCommand, unpacked, {}, 120000);
   assert.equal(built.status, 0, (built.error?.message || '') + built.stdout + built.stderr);
+  await access(join(unpacked, 'dist/member.svg'));
+  await access(join(unpacked, 'dist/member-light.svg'));
   const html = await readFile(join(unpacked, 'dist/index.html'), 'utf8');
   assert.match(html, /<script[^>]+src="\/assets\//);
 });
 
 test('server-only workflow builds a deployment archive without APK or mobile update metadata', { skip: !bashAvailable }, async t => {
   const directory = await fixture(t);
-  for (const name of ['admin', 'server', 'src', 'deploy', 'docs', 'Dockerfile', 'compose.yaml', 'package.json', 'package-lock.json', 'capacitor.config.json', 'index.html', 'vite.config.js', '.dockerignore', 'vendor']) {
+  for (const name of ['admin', 'server', 'src', 'public', 'deploy', 'docs', 'Dockerfile', 'compose.yaml', 'package.json', 'package-lock.json', 'capacitor.config.json', 'index.html', 'vite.config.js', '.dockerignore', 'vendor']) {
     await cp(join(root, name), join(directory, name), { recursive: true });
   }
   await writeFile(join(directory, '.env'), 'PRIVATE_TEST_VALUE=not-for-upload\n');
@@ -401,6 +403,8 @@ test('server-only workflow builds a deployment archive without APK or mobile upd
   assert.equal((await readFile(join(unpacked, 'deployment-mode.txt'), 'utf8')).trim(), 'server');
   assert.equal((await readFile(join(unpacked, 'release-version.txt'), 'utf8')).trim(), '95');
   await access(join(unpacked, 'deploy/install-update.sh'));
+  await access(join(unpacked, 'public/member.svg'));
+  await access(join(unpacked, 'public/member-light.svg'));
   await assert.rejects(access(join(unpacked, 'releases')));
   await assert.rejects(access(join(unpacked, 'android')));
   await assert.rejects(access(join(unpacked, '.env')));

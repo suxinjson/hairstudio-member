@@ -10,7 +10,7 @@
       <div class="flex flex-col min-h-0 flex-1">
         <!-- 品牌标识 -->
         <div class="h-16 px-3 flex items-center gap-3 border-b border-slate-800 shrink-0" :class="collapsed ? 'justify-center' : 'px-5'">
-          <CreditCard :size="24" class="text-emerald-400 shrink-0" aria-hidden="true" />
+          <img src="/member-light.svg" alt="" width="34" height="34" class="shrink-0" />
           <div v-if="!collapsed" class="min-w-0">
             <h1 class="font-black text-sm tracking-tight text-white">会员管家</h1>
             <span class="text-xs text-emerald-300 font-bold bg-emerald-950/80 px-1.5 py-0.5 rounded border border-emerald-800">商家经营后台</span>
@@ -215,7 +215,7 @@
 
 <script setup>
 import { ref, computed, defineAsyncComponent, onMounted, onUnmounted, provide, watch } from 'vue';
-import { CheckCircle2, Clock, CreditCard, FileSpreadsheet, FolderArchive, LayoutDashboard, Lock, LogOut, Megaphone, PanelLeftClose, PanelLeftOpen,
+import { CheckCircle2, Clock, FileSpreadsheet, FolderArchive, LayoutDashboard, Lock, LogOut, Megaphone, PanelLeftClose, PanelLeftOpen,
   ReceiptText, RefreshCw, ScrollText, Scissors, ShieldCheck, Smartphone, Store, TriangleAlert, Upload, Users, LoaderCircle } from 'lucide-vue-next';
 import { adminApi } from './api/session.js';
 import { voicePlayer } from './utils/voice-player.js';

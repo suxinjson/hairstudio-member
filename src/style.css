@@ -19,6 +19,9 @@ html {
 
 /* Android 按实际系统栏/输入法 Insets 避让 WebView，网页不得重复预留。 */
 html.native-system-insets {
+  /* 根视口和独立滚动的弹窗都不显示越界回弹，浏览器版仍沿用各自的默认设置。 */
+  --scroll-boundary: none;
+  overscroll-behavior: none;
   --safe-top: 0px;
   --safe-bottom: 0px;
 }
@@ -279,7 +282,7 @@ body {
 .app-shell [class*="rounded-t-[32px]"] {
   max-height: min(92dvh, 900px);
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior: var(--scroll-boundary, contain);
   border-radius: 16px 16px 0 0 !important;
 }
 
@@ -320,7 +323,7 @@ body {
 .modal-dialog {
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior: var(--scroll-boundary, contain);
   border-radius: 18px !important;
   padding: 24px 20px !important;
   width: min(100%, 460px);
@@ -362,7 +365,7 @@ body {
 .app-modal-backdrop {
   min-height: 100dvh;
   background-color: rgb(15 27 31 / 64%);
-  overscroll-behavior: contain;
+  overscroll-behavior: var(--scroll-boundary, contain);
 }
 
 .app-modal-surface {
@@ -373,27 +376,14 @@ body {
   box-shadow: 0 24px 64px rgb(12 28 32 / 24%), 0 4px 14px rgb(12 28 32 / 10%);
 }
 
-.app-modal-surface::before {
-  content: '';
-  position: absolute;
-  top: 7px;
-  left: 50%;
-  width: 36px;
-  height: 4px;
-  border-radius: 999px;
-  background: #9dcfc0;
-  transform: translateX(-50%);
-  pointer-events: none;
-}
-
 .feedback-dialog {
   border: 1px solid #dfe8e5;
   border-radius: 18px;
   padding: 28px 22px 22px;
-  animation: feedbackPop 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: feedbackPop 170ms cubic-bezier(0.2, 0.8, 0.2, 1);
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior: var(--scroll-boundary, contain);
 }
 
 .feedback-icon {
@@ -557,7 +547,7 @@ body {
 
 /* 会员详情只滚动内容，底部两项操作始终保持可见。 */
 .app-shell .member-detail-sheet { height: min(90dvh, 900px); max-height: min(90dvh, 900px); overflow: hidden; }
-.app-shell .member-detail-sheet > .member-detail-content { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.app-shell .member-detail-sheet > .member-detail-content { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: var(--scroll-boundary, contain); }
 .app-shell .member-detail-sheet > .member-detail-actions.grid.grid-cols-2 { flex: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 12px 12px max(12px, var(--safe-bottom)); }
 .app-shell .member-detail-actions button { white-space: nowrap; font-size: 16px; min-height: 52px; }
 .member-detail-actions button > span { white-space: nowrap; }
@@ -601,9 +591,7 @@ body {
 .customer-balance-label { color: #66777e; font-size: 13px; text-align: right; white-space: nowrap; }
 .customer-row-debt .customer-balance-label { color: #a72a22; font-weight: 700; }
 .customer-balance { color: #193c35; font-size: 21px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
-.customer-consume { min-height: 44px; min-width: 88px; padding: 8px 18px; margin-top: 4px; background: #e2f1eb; color: #116a57; border-radius: 11px; font-size: 16px; font-weight: 800; white-space: nowrap; }
-.customer-consume:active { background: #cbe7db; }
-.customer-consume:disabled, .customer-empty-primary:disabled { opacity: .45; }
+.customer-empty-primary:disabled { opacity: .45; }
 .customer-list-hint { font-size: 14px; color: #68767c; text-align: center; }
 .customer-empty { display: grid; justify-items: center; gap: 12px; padding: 32px 16px; border: 1px solid var(--app-border); border-radius: 18px; background: white; color: #65757b; text-align: center; }
 .customer-empty h3 { color: var(--app-ink); font-size: 18px; font-weight: 800; }
@@ -625,31 +613,14 @@ body {
   transition: color 0.18s ease;
 }
 .app-shell .app-nav-item svg {
-  transition: all 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: background-color 160ms ease, color 160ms ease, transform 160ms ease;
   padding: 3px 16px;
   box-sizing: content-box;
   border-radius: 14px;
 }
-.app-shell .app-nav-item.nav-active {
-  color: #0b5e4a;
-  font-weight: 900;
-}
-.app-shell .app-nav-item.nav-active svg {
-  background: #d8f1e7;
-  color: #0b5e4a;
-  transform: scale(1.06);
-  box-shadow: 0 1px 4px rgba(16, 124, 104, 0.16);
-}
-.app-shell .app-nav-item.nav-active::before {
-  content: '';
-  width: 36px;
-  height: 3.5px;
-  border-radius: 0 0 4px 4px;
-  background: #167c68;
-  position: absolute;
-  top: 0;
-  box-shadow: 0 2px 6px rgba(22, 124, 104, 0.4);
-}
+.app-shell .app-nav-item.nav-active { color: #074438; }
+.app-shell .app-nav-item:active:not(:disabled) { background: transparent; }
+.app-shell .app-nav-item.nav-active svg { color: #073f35; background: #def5ba; transform: translateY(-1px); }
 .app-shell .balance-debt { color: #b42318 !important; font-weight: 800; }
 .app-shell .consume-submit { background: #167c68; }
 .app-shell .consume-submit-debt { background: #b42318; }
@@ -684,7 +655,7 @@ body {
 .consume-amount-debt .consume-amount-edit { color: #b42318; }
 .consume-sheet .consume-debt-warning { margin-top: 6px; padding: 0; gap: 2px; border: 0; border-radius: 0; background: transparent; font-size: 13px; }
 .consume-sheet .consume-debt-warning strong { font-size: 14px; }
-.consume-content { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 12px; scrollbar-width: thin; }
+.consume-content { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: var(--scroll-boundary, contain); padding: 0 12px 12px; scrollbar-width: thin; }
 .consume-preference { display: flex; gap: 8px; padding: 8px 10px; margin-bottom: 10px; color: #81613d; background: #fff8e8; border-radius: 10px; font-size: 13px; line-height: 1.45; }
 .consume-preference strong { flex: none; }
 .consume-preference span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -754,7 +725,7 @@ body {
 .debt-warning strong { font-size: 16px; }
 .debt-warning-total { font-size: 18px; font-weight: 900; }
 .consume-recharge-link { display: block; width: 100%; min-height: 44px; padding: 10px; background: #fff0e9; color: #a32c1d; font-size: 16px; font-weight: 800; }
-.app-shell .consume-confirm-dialog { max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; }
+.app-shell .consume-confirm-dialog { max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: var(--scroll-boundary, contain); }
 .app-shell .consume-confirm-dialog { padding: 20px 16px; }
 .consume-confirm-dialog .feedback-icon { width: 44px; height: 44px; font-size: 28px; }
 .consume-confirm-dialog #consume-confirm-title { margin-top: 10px; }
@@ -767,23 +738,6 @@ body {
 .debt-acknowledgement { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 0; color: #852317; font-size: 16px; font-weight: 800; }
 .debt-acknowledgement input { width: 23px; height: 23px; flex: none; accent-color: #b42318; }
 .recharge-debt-preview { display: grid; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #c5ddd1; font-size: 16px; }
-.member-balance-panel {
-  background: linear-gradient(145deg, #1e293b, #0f172a);
-  color: #f8fafc;
-  border: 1px solid #334155;
-  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.2);
-}
-.member-balance-panel .text-slate-400 {
-  color: #94a3b8;
-}
-.member-balance-debt {
-  background: linear-gradient(145deg, #4c0519, #1e293b);
-  color: #ffe4e6;
-  border-color: #9f1239;
-}
-.member-balance-debt .text-slate-400 {
-  color: #fda4af;
-}
 .app-shell .debt-tag { color: #a72a22; background: #ffdfd6; }
 .debt-dashboard-line { padding-top: 8px; color: #a72a22; font-size: 16px; }
 @media (max-width: 380px) {
@@ -813,7 +767,7 @@ body {
 .recharge-header .modal-title span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; color: #52646b; }
 .recharge-header p { margin-top: 4px; color: #637278; font-size: 14px; }
 .recharge-header p strong { margin-left: 6px; font-size: 16px; color: #116a57; font-variant-numeric: tabular-nums; }
-.recharge-content { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px; scrollbar-width: thin; }
+.recharge-content { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: var(--scroll-boundary, contain); padding: 16px; scrollbar-width: thin; }
 .recharge-debt-note { margin-bottom: 12px; padding: 10px; border-radius: 10px; background: #fff1eb; color: #962717; font-size: 14px; }
 .recharge-section-heading, .recharge-channel-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .recharge-section-heading h3, .recharge-channel-heading h3 { color: #354940; font-size: 15px; font-weight: 750; }
@@ -864,7 +818,7 @@ body {
 .recharge-balance-preview { margin-top: 2px; color: #637278; font-size: 13px; font-variant-numeric: tabular-nums; }
 .recharge-review-button { width: 100%; min-height: 52px; margin-top: 10px; padding: 10px; border-radius: 12px; background: #167c68; color: white; font-size: 18px; font-weight: 800; }
 .recharge-review-button:disabled, .recharge-settings-save:disabled { opacity: .45; }
-.app-shell .recharge-confirm-dialog { max-height: calc(100dvh - max(var(--safe-top), 16px) - max(var(--safe-bottom), 16px)); overflow-y: auto; overscroll-behavior: contain; }
+.app-shell .recharge-confirm-dialog { max-height: calc(100dvh - max(var(--safe-top), 16px) - max(var(--safe-bottom), 16px)); overflow-y: auto; overscroll-behavior: var(--scroll-boundary, contain); }
 .recharge-settings-card { margin-top: 16px; padding: 18px; background: white; border: 1px solid #dce5e1; border-radius: 18px; }
 .recharge-setting-heading { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 12px; justify-content: space-between; }
 .recharge-setting-heading h3 { font-size: 18px; font-weight: 800; color: #253b30; }
@@ -899,28 +853,9 @@ body {
   transition: transform 0.15s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.btn-press:active {
+.btn-press:active:not(:disabled) {
   transform: scale(0.97);
   opacity: 0.92;
-}
-
-/* 抽屉弹窗动画 */
-@keyframes slideUp {
-  from { transform: translateY(100%); }
-  to { transform: translateY(0); }
-}
-
-.animate-slide-up {
-  animation: slideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-.animate-fade-in {
-  animation: fadeIn 0.16s ease-out forwards;
 }
 
 /* Keep store information, notification access and search in distinct, stable rows. */
@@ -955,7 +890,9 @@ body {
 .customer-filter-menu strong { font-size: 15px; font-weight: 700; }
 .customer-filter-menu small { font-size: 12px; color: #6b7c74; }
 .customer-filter-menu button[aria-checked="true"] { background: #eaf5ef; color: #146e58; }
-.customer-filter-menu button:hover { background: #f0f6f3; }
+@media (hover: hover) and (pointer: fine) {
+  .customer-filter-menu button:hover { background: #f0f6f3; }
+}
 .customer-filter-control button:focus-visible, .notice-center button:focus-visible, .notice-ticker button:focus-visible, .app-shell summary:focus-visible, .app-shell select:focus-visible { outline: 2px solid #167c68; outline-offset: 2px; }
 .notice-center { display: grid; gap: 16px; padding: 0 2px 12px; }
 .notice-back { display: flex; align-items: center; gap: 6px; justify-self: start; min-height: 36px; color: #557168; font-size: 14px; }
@@ -982,7 +919,9 @@ body {
 .notice-action-link { display: inline-flex; align-items: center; gap: 3px; color: #167c68; padding-left: 0 !important; }
 .notice-acknowledge { color: #166c57; background: #eaf5ef; }
 .notice-delete { display: inline-flex; gap: 5px; align-items: center; margin-left: auto; color: #7e8983; }
-.notice-delete:hover { background: #fff0ec; color: #a34c36; }
+@media (hover: hover) and (pointer: fine) {
+  .notice-delete:hover { background: #fff0ec; color: #a34c36; }
+}
 .notice-center button:disabled { opacity: .5; }
 .notice-card-hint, .notice-footnote { font-size: 12px; line-height: 1.7; color: #5b6b65; }
 .notice-card-hint { margin-top: 12px; color: #9c6714; }
@@ -1287,11 +1226,6 @@ body {
   font-size: 18px;
 }
 
-/* ── 会员详情面板 ── */
-.member-balance-panel {
-  border-radius: 16px;
-  padding: 18px;
-}
 .member-detail-actions button {
   min-height: 56px;
   font-size: 17px;
@@ -1533,12 +1467,6 @@ body {
     min-width: 0;
     flex-shrink: 0;
   }
-  .customer-consume {
-    min-height: 36px;
-    min-width: 80px;
-    padding: 6px 14px;
-    font-size: 14px;
-  }
   .customer-balance {
     font-size: 18px;
   }
@@ -1561,11 +1489,6 @@ body {
     height: 36px;
     font-size: 16px;
     border-radius: 10px;
-  }
-  .customer-consume {
-    min-width: 72px;
-    padding: 5px 10px;
-    font-size: 13px;
   }
   .customer-balance {
     font-size: 16px;

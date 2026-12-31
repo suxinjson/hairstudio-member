@@ -89,7 +89,7 @@
           <tr v-for="member in sortedRows" :key="member.id" class="member-table-row border-t border-slate-100 hover:bg-slate-50/80" :class="{ 'member-table-row-debt': BigInt(member.balanceCents) < 0n }">
             <td class="px-3 py-2 max-w-[12rem]">
               <button type="button" data-member-open class="member-table-name inline-flex items-center gap-2 max-w-full text-left font-bold text-slate-900 hover:text-emerald-800" :aria-label="member.name" @click="select(member.id)">
-                <span class="customer-avatar" aria-hidden="true">{{ member.name.charAt(0) }}</span>
+                <span class="customer-avatar" aria-hidden="true">{{ avatarInitial(member.name) }}</span>
                 <span class="truncate">{{ member.name }}</span>
               </button>
             </td>
@@ -125,7 +125,7 @@
           @click="select(member.id)"
         >
           <span class="customer-avatar" aria-hidden="true">
-            {{ member.name.charAt(0) }}
+            {{ avatarInitial(member.name) }}
           </span>
           <span class="customer-identity">
             <strong>{{ member.name }}</strong>
@@ -175,10 +175,8 @@
     <!-- ======================================================== -->
     <div v-if="detail" class="app-modal-backdrop fixed inset-0 bg-black/60 z-40 flex flex-col justify-end animate-fade-in backdrop-blur-xs" @click.self="closeDetail">
       <div class="app-modal-surface member-detail-sheet bg-white rounded-t-[32px] max-h-[92vh] flex flex-col animate-slide-up shadow-2xl max-w-lg mx-auto w-full" role="dialog" aria-modal="true" aria-labelledby="member-detail-title">
-        <!-- 弹窗手柄 -->
-        <div class="w-12 h-1 bg-slate-300 rounded-full mx-auto mt-2.5 mb-1 shrink-0"></div>
-
         <header class="member-detail-heading">
+          <span class="detail-avatar" aria-hidden="true">{{ avatarInitial(detail.name) }}</span>
           <div class="member-detail-identity">
             <h2 id="member-detail-title">{{ detail.name }} <small v-if="detail.archivedAt">已归档</small></h2>
             <span class="selectable">{{ formatPhone(detail.phone) || '未留手机号' }}</span>
@@ -192,11 +190,11 @@
               :disabled="blocked"
               @click="edit"
             >
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
+              <PencilLine :size="16" aria-hidden="true" />
               <span>修改</span>
             </button>
-            <button type="button" aria-label="收起档案" class="member-close" @click="closeDetail">
-              <span aria-hidden="true">✕</span>
+            <button type="button" aria-label="收起档案" class="member-close sheet-close" @click="closeDetail">
+              <X :size="20" aria-hidden="true" />
               <span class="sr-only">收起档案</span>
             </button>
           </div>
@@ -207,30 +205,28 @@
           <p v-if="error" class="book-alert" role="alert">{{ error }}</p>
           <p v-if="receipt && receiptMemberId === detail.id" class="book-panel book-success" role="status">{{ receipt }}</p>
           <p v-if="voiceNotice && receiptMemberId === detail.id" role="status">{{ voiceNotice }}</p>
-          <!-- 醒目大额度黑金渐变卡片（紧凑内衬，突出余额与欠款） -->
-          <div class="member-balance-panel rounded-3xl p-4 bg-gradient-to-br from-slate-900 via-slate-850 to-slate-900 text-white shadow-md"
-            :class="{ 'from-rose-950 to-slate-900 border border-rose-800': BigInt(detail.balanceCents) < 0n }">
-            <div class="text-xs sm:text-sm font-black whitespace-nowrap text-slate-300">{{ BigInt(detail.balanceCents) < 0n ? '会员当前欠款' : '当前可用余额' }}</div>
+          <div class="member-balance-panel" :class="{ 'member-balance-debt': BigInt(detail.balanceCents) < 0n }">
+            <div class="balance-caption">{{ BigInt(detail.balanceCents) < 0n ? '会员当前欠款' : '当前可用余额' }}</div>
             <div class="member-balance-value text-3xl sm:text-4xl font-black tracking-tight mt-1 tabular-nums"
               :class="{ 'member-balance-value-large': displayAbsoluteCents(detail.balanceCents).length > 10 }">
-              ¥ {{ displayAbsoluteCents(detail.balanceCents) }}
+              {{ formatYuanAbs(detail.balanceCents) }}
             </div>
-            <div v-if="BigInt(detail.balanceCents) < 0n" class="mt-2 text-xs font-black text-rose-300 bg-rose-900/60 px-3 py-1.5 rounded-xl border border-rose-700 flex items-center space-x-1">
+            <div v-if="BigInt(detail.balanceCents) < 0n" class="member-debt-message">
               <TriangleAlert :size="14" aria-hidden="true" />
               <span>待收回欠款 {{ formatYuanAbs(detail.balanceCents) }}（充值将自动优先结清欠款）</span>
             </div>
 
-            <div v-if="feature('cashier')" class="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-slate-800/80 text-xs">
+            <div v-if="feature('cashier')" class="balance-totals grid grid-cols-2">
               <div>
-                <span class="text-slate-400 font-medium">累计净充值：</span>
+                <span>累计净充值：</span>
                 <span class="font-bold tabular-nums">{{ formatYuan(detailStats.totalRecharge) }}</span>
               </div>
               <div>
-                <span class="text-slate-400 font-medium">累计净消费：</span>
+                <span>累计净消费：</span>
                 <span class="font-bold tabular-nums">{{ formatYuan(detailStats.totalConsume) }}</span>
               </div>
             </div>
-            <p v-if="feature('cashier')" class="text-xs text-slate-400 mt-2 mb-0">开账后累计，充值含赠送，均已扣除冲正。</p>
+            <p v-if="feature('cashier')" class="balance-explanation">开账后累计，充值含赠送，均已扣除冲正。</p>
           </div>
 
           <!-- 标签 -->
@@ -318,7 +314,7 @@
             aria-label="充值"
             v-if="canCashier"
             :disabled="blocked"
-            class="detail-recharge h-13 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-2xl font-black text-base shadow-md shadow-emerald-500/20 flex items-center justify-center space-x-1.5 btn-press"
+            class="detail-recharge btn-press"
             @click="openSale('recharge')"
           >
             <Wallet class="detail-action-icon" :size="20" aria-hidden="true" />
@@ -330,7 +326,7 @@
             aria-label="消费"
             v-if="canCashier"
             :disabled="blocked"
-            class="detail-consume h-13 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white rounded-2xl font-black text-base shadow-md shadow-amber-500/20 flex items-center justify-center space-x-1.5 btn-press"
+            class="detail-consume btn-press"
             @click="openSale('consume')"
           >
             <ReceiptText class="detail-action-icon" :size="20" aria-hidden="true" />
@@ -361,10 +357,10 @@
     <!-- 新增 / 编辑会员表单抽屉                                  -->
     <!-- ======================================================== -->
     <div v-if="editor" class="app-modal-backdrop fixed inset-0 bg-black/60 z-50 flex flex-col justify-end animate-fade-in backdrop-blur-xs" @click.self="requestCloseEditor">
-      <form class="profile-sheet book-panel book-stack app-modal-surface bg-white rounded-t-[28px] max-w-lg mx-auto w-full" role="dialog" aria-modal="true" aria-labelledby="member-editor-title" novalidate @submit.prevent="saveProfile" @keydown.enter="editorEnter">
+      <form class="profile-sheet book-panel book-stack app-modal-surface animate-slide-up bg-white rounded-t-[28px] max-w-lg mx-auto w-full" role="dialog" aria-modal="true" aria-labelledby="member-editor-title" novalidate @submit.prevent="saveProfile" @keydown.enter="editorEnter">
         <div class="profile-header flex items-center justify-between border-b border-slate-100">
           <h3 id="member-editor-title" class="text-base font-extrabold text-slate-900 m-0">{{ editor.memberId ? '编辑会员档案' : '新增会员 · 初始余额为零' }}</h3>
-          <button type="button" aria-label="关闭" :disabled="profileBusy" class="w-11 h-11 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center font-bold text-sm" @click="requestCloseEditor">✕</button>
+          <button type="button" aria-label="关闭" :disabled="profileBusy" class="sheet-close" @click="requestCloseEditor"><X :size="20" aria-hidden="true" /></button>
         </div>
         <div class="profile-content">
 
@@ -425,7 +421,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue';
-import { ArrowUpDown, Download, Keyboard, Printer, ReceiptText, TriangleAlert, UsersRound, Wallet } from 'lucide-vue-next';
+import { ArrowUpDown, Download, Keyboard, Printer, ReceiptText, TriangleAlert, UsersRound, Wallet, X, PencilLine } from 'lucide-vue-next';
 import { consumptionLabel, formatBusinessTime, formatSignedYuan, BUSINESS_OFFSET, displayAbsoluteCents, displayCents, formatBusinessStamp, formatYuan, formatYuanAbs } from '../relational-presentation.js';
 import { useRelationalPage } from '../composables/useRelationalPage.js';
 import { memberIdentitySignature } from '../member-identity.js';
@@ -469,6 +465,7 @@ const receiptMemberId = ref(null), copyNotice = ref(''), copyFailed = ref(false)
 const receiptHistory = shallowRef(null);
 const voiceNotice = ref('');
 const detail = shallowRef(null);
+const avatarInitial = name => name?.match(/^./u)?.[0] || '';
 const historyLimit = 5;
 const detailLedgers = shallowRef([]);
 const loadingLedgers = ref(false);
@@ -1019,7 +1016,10 @@ defineExpose({
   position: relative; padding: 0 3px; min-height: 44px; border: 0; color: #536765; background: transparent;
   font-size: 14px; font-weight: 550; white-space: nowrap;
 }
-.member-scopes button:hover, .member-scopes button.member-scope { color: #06715e; font-weight: 700; }
+@media (hover: hover) and (pointer: fine) {
+  .member-scopes button:hover { color: #06715e; }
+}
+.member-scopes button.member-scope { color: #06715e; font-weight: 700; }
 .member-scopes .member-scope::after {
   content: ''; position: absolute; height: 3px; border-radius: 3px; background: #098269; inset: auto 3px 0;
 }
@@ -1032,7 +1032,10 @@ defineExpose({
 .member-help { position: relative; }
 .member-help summary { list-style: none; cursor: pointer; }
 .member-help summary::-webkit-details-marker { display: none; }
-.member-tools > button:hover, .member-help summary:hover, .member-help[open] summary, .member-search button:hover { background: #e9f4f0; }
+.member-help[open] summary { background: #e9f4f0; }
+@media (hover: hover) and (pointer: fine) {
+  .member-tools > button:hover, .member-help summary:hover, .member-search button:hover { background: #e9f4f0; }
+}
 .member-help > div {
   position: absolute; z-index: 4; right: 0; top: calc(100% + 6px); padding: 12px 16px; background: white;
   width: 230px; border: 1px solid #d7e2df; border-radius: 12px; box-shadow: var(--app-elevated-shadow);
@@ -1064,7 +1067,10 @@ defineExpose({
 .member-table th:last-child, .member-table td:last-child { padding-inline-end: 20px; }
 .member-table th[aria-sort="ascending"] button, .member-table th[aria-sort="descending"] button { color: #06725e; }
 .member-table-row td { padding-block: 10px; }
-.member-table-row:hover, .member-table-row:focus-within { background: #f5fbf9; }
+.member-table-row:has(:focus-visible) { background: #f5fbf9; }
+@media (hover: hover) and (pointer: fine) {
+  .member-table-row:hover { background: #f5fbf9; }
+}
 .member-table-row td:nth-child(5) { font-size: 16px; letter-spacing: -.02em; }
 .customer-avatar { font-weight: 700; }
 :is(.customer-row,.member-table-row):nth-child(4n+2) .customer-avatar { background: #eaf0ff; color: #385398; }
@@ -1074,7 +1080,6 @@ defineExpose({
 .customer-row .customer-row-actions { flex-wrap: wrap; }
 .customer-row .customer-balance { overflow-wrap: anywhere; max-width: 100%; }
 @media (max-width: 400px) {
-  .customer-row .customer-quick-actions button { min-width: 52px; padding-inline: 9px; }
   .customer-row .customer-open { gap: 8px; }
 }
 .member-table-row .customer-recharge, .member-table-row .customer-consume { min-width: 58px; min-height: 36px; margin-top: 0; padding: 6px 14px; }
@@ -1082,7 +1087,10 @@ defineExpose({
   .member-table-wrap { container-type: inline-size; }
   .member-table th:last-child, .member-table td:last-child { position: sticky; right: 0; background: white; }
   .member-table thead th:last-child { z-index: 2; background: #f5f9f8; }
-  .member-table-row:is(:hover,:focus-within) td:last-child { background: #f5fbf9; }
+  .member-table-row:has(:focus-visible) td:last-child { background: #f5fbf9; }
+  @media (hover: hover) and (pointer: fine) {
+    .member-table-row:hover td:last-child { background: #f5fbf9; }
+  }
   @container (max-width: 980px) {
     .member-table tr > :is(th,td) { padding-inline: 8px; }
     .member-table-row td:first-child { max-width: 124px; }
@@ -1108,29 +1116,37 @@ defineExpose({
 .customer-row-debt .customer-balance { color: #b42318; }
 
 .customer-quick-actions {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: clamp(110px, 32vw, 138px);
   gap: 6px;
 }
 
-/* 充值与扣款使用不同色相，减少名单中连续出现的深色块。 */
+/* Both actions share one touch target and never inherit a single-button offset. */
 .customer-recharge, .customer-consume {
-  padding: 8px 14px; border-radius: 10px; font-size: 14px; font-weight: 650; cursor: pointer;
-  transition: background-color .15s, color .15s; min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
 }
-.customer-recharge { color: #056651; background: #e5f5ef; border: 1px solid #c4e9dc; }
-.customer-consume { color: #93400a; background: #fff2df; border: 1px solid #f8dfbb; }
-.customer-recharge:hover:not(:disabled), .customer-recharge:active:not(:disabled) { color: white; background: #086c52; }
-.customer-consume:hover:not(:disabled), .customer-consume:active:not(:disabled) { color: white; background: #a4480a; }
-
-.customer-recharge:disabled,
-.customer-consume:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.customer-recharge:active:not(:disabled),
-.customer-consume:active:not(:disabled) {
-  transform: translateY(1px);
+.customer-recharge { color: #04634e; background: #def4eb; border-color: #c6eadc; }
+.customer-consume { color: #924009; background: #fff0dd; border-color: #f5dfc4; }
+.customer-recharge:disabled, .customer-consume:disabled, .member-edit-btn:disabled { opacity: .5; cursor: not-allowed; }
+.customer-quick-actions button:active:not(:disabled) { transform: scale(.96); transition-duration: 60ms; }
+.customer-recharge:active:not(:disabled) { background: #bee8d7; }
+.customer-consume:active:not(:disabled) { background: #ffddb6; }
+.customer-open:active .customer-identity strong { color: #08745e; }
+@media (hover: hover) and (pointer: fine) {
+  .customer-recharge:hover:not(:disabled) { color: white; background: #086c52; }
+  .customer-consume:hover:not(:disabled) { color: white; background: #a4480a; }
 }
 
 .customer-row-large-balance { grid-template-columns: minmax(0, 1fr); }
@@ -1140,50 +1156,93 @@ defineExpose({
   .customer-row .customer-avatar { display: none; }
   .customer-row-large-balance .customer-row-actions { align-items: center; }
 }
+.member-balance-panel {
+  --balance-ink: #e1f4ed;
+  --balance-highlight: #dafa80;
+  border-radius: 18px;
+  padding: 15px 16px 13px;
+  background: radial-gradient(ellipse at top right, #167a5d 0%, transparent 64%), #074438;
+  color: white;
+  font-variant-numeric: tabular-nums;
+}
+.member-balance-panel.member-balance-debt {
+  --balance-ink: #ffe8df;
+  --balance-highlight: #ffdfbb;
+  background: linear-gradient(118deg, #70283b, #923c39);
+}
+.balance-caption { display: flex; align-items: center; gap: 7px; color: var(--balance-ink); font-size: 13px; font-weight: 600; }
+.balance-caption::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--balance-highlight); }
+.member-balance-panel .member-balance-value { margin-top: 4px; font-size: 32px; line-height: 1.25; letter-spacing: -.02em; color: white; }
+.balance-totals { margin-top: 12px; padding-top: 10px; border-top: 1px solid #ffffff35; gap: 10px; }
+.balance-totals > div { min-width: 0; display: grid; gap: 3px; font-size: 15px; }
+.balance-totals > div > span:first-child, .balance-explanation { color: var(--balance-ink); font-size: 12px; line-height: 1.5; }
+.member-balance-panel .balance-explanation { margin: 8px 0 0; }
+.member-debt-message {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #fff0e5;
+  color: #832336;
+  font-size: 13px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.member-debt-message svg { flex: none; }
+.member-balance-panel .tabular-nums { white-space: normal; overflow-wrap: anywhere; }
+.member-balance-panel .member-balance-value-large { font-size: clamp(16px, 5vw, 24px); }
 .member-detail-note { border: 1px solid #f5d789; border-radius: 12px; padding: 10px; color: #713f12; background: #fffbeb; }
 .member-detail-note small { display: block; font-size: 12px; line-height: 1.5; }
 .member-detail-note p { margin: 2px 0 0; font-size: 14px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
 
-.member-detail-actions-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
+.member-detail-actions-top { display: flex; align-items: center; gap: 8px; flex: none; }
 .member-edit-btn {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 8px 12px;
+  background: #e5f5ee;
+  color: #075e4b;
+  border-radius: 13px;
+  font-size: 14px;
+  font-weight: 650;
+  transition: background-color 120ms ease;
+}
+.member-edit-btn:active:not(:disabled) { background: #c7e9dc; }
+.detail-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  background: #e6f3ef;
+  color: #0b6551;
+  font-size: 19px;
+  font-weight: 750;
+}
+@media (max-width: 360px) { .detail-avatar { display: none; } }
+@media (max-width: 420px) { .member-search input { flex-basis: 100%; } }
+.member-detail-actions button {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 8px 12px;
-  background: linear-gradient(135deg, #047857 0%, #065f46 100%);
-  color: white;
-  border: none;
-  border-radius: 10px;
-  font-size: 13px;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 52px;
+  border-radius: 15px;
   font-weight: 700;
-  cursor: pointer;
-  transition: all 0.2s;
-  box-shadow: 0 2px 4px rgba(16, 185, 129, 0.2);
+  color: white;
 }
-
-.member-edit-btn:hover:not(:disabled) {
-  background: linear-gradient(135deg, #065f46 0%, #064e3b 100%);
-  box-shadow: 0 4px 6px rgba(16, 185, 129, 0.3);
+.member-detail-actions .detail-recharge { background: #06715a; }
+.member-detail-actions .detail-consume { background: #a34a0e; }
+@media (hover: hover) and (pointer: fine) {
+  .member-edit-btn:hover:not(:disabled) { background: #d6efe4; }
+  .member-detail-actions .detail-recharge:hover:not(:disabled) { background: #065f46; }
+  .member-detail-actions .detail-consume:hover:not(:disabled) { background: #92400e; }
 }
-
-.member-edit-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.member-edit-btn:active:not(:disabled) {
-  transform: translateY(1px);
-}
-
-@media (max-width: 420px) { .member-search input { flex-basis: 100%; } }
-/* 详情底部两个主按钮：充值 = 绿，消费 = 琥珀。外壳样式表曾把两个按钮统一改成绿色，这里用更高的特异性恢复语义色。 */
-.member-detail-actions .detail-recharge { background: #047857; background-image: none; color: white; box-shadow: none; }
-.member-detail-actions .detail-consume { background: #b45309; background-image: none; color: white; box-shadow: none; }
-.member-detail-actions .detail-recharge:hover:not(:disabled) { background: #065f46; }
-.member-detail-actions .detail-consume:hover:not(:disabled) { background: #92400e; }
 </style>

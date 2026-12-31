@@ -205,7 +205,7 @@
           <div class="flex gap-1 bg-slate-100 p-0.5 rounded-xl text-xs font-bold">
             <button
               type="button"
-              class="px-2.5 py-1 rounded-lg transition-all"
+              class="px-2.5 py-1 rounded-lg transition-colors"
               :class="kind === 'payment' ? 'bg-white text-emerald-900 shadow-xs' : 'text-slate-600'"
               :aria-pressed="kind === 'payment'"
               @click="kind = 'payment'; breakdown.load()"
@@ -214,7 +214,7 @@
             </button>
             <button
               type="button"
-              class="px-2.5 py-1 rounded-lg transition-all"
+              class="px-2.5 py-1 rounded-lg transition-colors"
               :class="kind === 'service' ? 'bg-white text-emerald-900 shadow-xs' : 'text-slate-600'"
               :aria-pressed="kind === 'service'"
               @click="kind = 'service'; breakdown.load()"
@@ -511,7 +511,9 @@ function exportReport() {
 .report-filter-toolbar select { flex: 1; min-width: 80px; min-height: 44px; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; padding: 8px; }
 .report-filter-toolbar small { color: #64748b; font-size: 12px; }
 .report-tool-button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 12px; border: 1px solid #cbd5e1; border-radius: 10px; background: white; color: #1e293b; font-size: 12px; font-weight: 700; }
-.report-tool-button:hover { background: #f8fafc; }
+@media (hover: hover) and (pointer: fine) {
+  .report-tool-button:hover { background: #f8fafc; }
+}
 .report-pager-button { min-height: 40px; padding: 6px 12px; border: 1px solid #e2e8f0; border-radius: 10px; background: white; color: #047857; font-weight: 700; }
 .report-pager-button:disabled { opacity: .4; }
 </style>

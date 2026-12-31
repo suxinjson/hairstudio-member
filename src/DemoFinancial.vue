@@ -24,7 +24,7 @@
         <button 
           v-for="view in ledgerViews" 
           :key="view.key"
-          class="flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all"
+          class="flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-colors"
           :class="ledgerView === view.key ? 'bg-white text-emerald-900 shadow-sm' : 'text-slate-600'"
           @click="ledgerView = view.key"
         >
@@ -281,15 +281,15 @@ function copyText(text) {
   font-weight: 600;
   color: #64748b;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: color 0.2s, background-color 0.2s;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
 }
 
-.demo-nav button:hover {
-  background: #f1f5f9;
+@media (hover: hover) and (pointer: fine) {
+  .demo-nav button:hover { background: #f1f5f9; }
 }
 
 .demo-nav button.active {

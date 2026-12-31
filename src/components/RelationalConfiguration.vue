@@ -47,7 +47,7 @@
 
           <div class="space-y-2">
             <div v-for="(row, index) in form.services" :key="row.id"
-              class="configuration-row flex flex-wrap items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50 p-2.5 transition-all hover:border-slate-300 focus-within:border-emerald-600/60">
+              class="configuration-row flex flex-wrap items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50 p-2.5 transition-colors hover:border-slate-300 focus-within:border-emerald-600/60">
               <div class="min-w-0 basis-full sm:flex-1 sm:basis-0">
                 <label :for="'service-name-' + row.id" class="sr-only">服务项目名称</label>
                 <input :id="'service-name-' + row.id" v-model.trim="row.name" maxlength="128" placeholder="项目名称（如剪发、染发）" required
@@ -113,7 +113,7 @@
             <div v-if="!form.plans.length" class="py-6 text-center text-sm font-bold text-slate-500">暂无充值套餐，点击下方添加</div>
 
             <div v-for="(row, index) in form.plans" :key="row.id"
-              class="configuration-row flex items-end gap-2 rounded-xl border border-slate-200/80 bg-slate-50 p-2.5 transition-all hover:border-slate-300 focus-within:border-emerald-600/60">
+              class="configuration-row flex items-end gap-2 rounded-xl border border-slate-200/80 bg-slate-50 p-2.5 transition-colors hover:border-slate-300 focus-within:border-emerald-600/60">
               <div class="min-w-0 flex-1">
                 <label :for="'plan-pay-' + row.id" class="mb-0.5 block text-xs font-bold text-slate-600">套餐实收（元）</label>
                 <label :for="'plan-pay-' + row.id" class="configuration-currency flex min-h-11 items-center rounded-lg border border-slate-200 bg-white px-2.5 focus-within:border-emerald-600">

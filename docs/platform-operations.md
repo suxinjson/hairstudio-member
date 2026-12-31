@@ -21,6 +21,8 @@ unset PLATFORM_ADMIN_USERNAME PLATFORM_ADMIN_PASSWORD
 
 ## 在线商业授权
 
+[四档版本与年费方案](edition-design.md)及[实施计划](edition-roadmap.md)为后续规划。现有授权仍按本节签发和续期，独立离线码不含托管备份服务。
+
 在“门店与商业授权”中查询并选择门店：
 
 - “按天授权”在签发/续期时以服务器当前 UTC 时间计算到期时间；1 天为 86400 秒。续期操作从当前时间重新计算，不自动累加旧剩余天数。

@@ -74,7 +74,7 @@
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <!-- Splash attributes are consumed only by AndroidX SplashScreen, never by menu Views. -->
-        <item name="windowSplashScreenBackground">#f3f6f6</item>
+        <item name="windowSplashScreenBackground">@color/ic_launcher_background</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_member_card</item>
         <item name="android:statusBarColor">#ffffff</item>
         <item name="android:windowLightStatusBar">true</item>

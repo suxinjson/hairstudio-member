@@ -12,9 +12,11 @@
 
 /* 侧边栏品牌区与快捷键提示只在桌面显示（元素带 .desktop-only，这里只补样式） */
 .app-shell .app-header { box-shadow: 0 1px 5px #1d46390a; border-color: #dfe8e4; }
-.app-shell .header-search-row > button, .app-shell .register-member, .app-nav-brand-icon { background: #087762; box-shadow: none; }
+.app-shell .header-search-row > button, .app-shell .register-member { background: #087762; box-shadow: none; }
 .app-shell .register-member { gap: 7px; border-radius: 11px; }
-.app-shell .header-search-row > button:hover, .app-shell .register-member:hover:not(:disabled) { background: #066652; }
+@media (hover: hover) and (pointer: fine) {
+  .app-shell .header-search-row > button:hover, .app-shell .register-member:hover:not(:disabled) { background: #066652; }
+}
 .app-shell .header-search-row > button { font-size: 14px; padding-inline: 17px; }
 .app-shell .register-member:disabled { opacity: .55; }
 .app-shell .settings-menu-item .settings-entry-icon { color: #0c735e; background: #e6f5ef; }
@@ -38,7 +40,7 @@
   .app-shell .header-search-row > button { padding-inline: 12px; }
 }
 .app-nav-brand { display: flex; align-items: center; gap: 10px; padding: 18px 20px 14px; }
-.app-nav-brand-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 10px; color: #fff; background: linear-gradient(135deg, #059669, #0d9488); }
+.app-nav-brand-icon { flex: none; width: 36px; height: 36px; }
 .app-nav-brand-name { font-size: 17px; font-weight: 800; color: #123c32; line-height: 1.3; }
 .app-nav-foot { margin-top: auto; padding: 14px 20px 18px; font-size: 12px; line-height: 1.7; color: #5f6f69; border-top: 1px solid var(--app-border, #e2e8f0); }
 .app-nav-foot kbd { display: inline-block; min-width: 20px; padding: 0 5px; text-align: center; font: 600 11px/18px ui-monospace, Consolas, monospace; color: #334155; background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 5px; }
@@ -88,7 +90,6 @@
     box-shadow: 2px 0 14px rgb(34 52 57 / 5%); backdrop-filter: none; -webkit-backdrop-filter: none;
   }
   .app-shell .app-nav-brand { padding: 24px 22px 28px; }
-  .app-shell .app-nav-brand-icon { background: #ffffff14; color: #b1efdc; border: 1px solid #ffffff30; }
   .app-shell .app-nav-brand-name { color: #fff; font-size: 19px; letter-spacing: .04em; }
   .app-shell .app-nav-foot { border-color: #ffffff1a; color: #c1dbd4; }
   .app-shell .app-nav-foot kbd { color: #daf9f1; background: #ffffff10; border-color: #ffffff30; }
@@ -102,10 +103,9 @@
   .app-shell .app-nav .app-nav-item svg { padding: 0; border-radius: 0; box-sizing: border-box; transition: none; }
   .app-shell .app-nav .app-nav-item.nav-active { background: #d9f5e9; color: #074d41; }
   .app-shell .app-nav .app-nav-item.nav-active svg { background: transparent; transform: none; box-shadow: none; }
-  .app-shell .app-nav .app-nav-item.nav-active::before {
-    display: none;
+  @media (hover: hover) and (pointer: fine) {
+    .app-shell .app-nav .app-nav-item:hover:not(.nav-active):not(:disabled) { background: #ffffff12; color: #fff; }
   }
-  .app-shell .app-nav .app-nav-item:hover:not(.nav-active):not(:disabled) { background: #ffffff12; color: #fff; }
   .app-shell .app-nav .app-nav-item:active { background: #d8f1e7; color: #084e41; }
   .app-shell .app-nav .app-nav-item:focus-visible { outline-color: #86f1d2; }
   .app-shell .member-tools > button, .app-shell .member-help summary { min-height: 38px; padding-block: 0; }
@@ -141,7 +141,9 @@
   .settings-layout .settings-menu-item { min-height: 52px; padding: 8px 14px; }
   .settings-layout .settings-menu-item-active { background: #e3f3ed; box-shadow: inset 3px 0 0 #167c68; }
   .settings-layout .settings-menu-item-active .settings-entry-copy strong { color: #0b5e4a; }
-  .settings-layout .settings-menu-item:hover:not(.settings-menu-item-active) { background: #f4f8f6; }
+  @media (hover: hover) and (pointer: fine) {
+    .settings-layout .settings-menu-item:hover:not(.settings-menu-item-active) { background: #f4f8f6; }
+  }
   .settings-layout .settings-detail { min-width: 0; }
   .settings-layout .settings-page-heading { background: transparent; border: 0; box-shadow: none; padding: 0 2px; justify-content: flex-start; }
   .settings-layout .settings-page-heading h2 { text-align: left; font-size: 20px; }

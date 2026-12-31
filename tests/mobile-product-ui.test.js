@@ -101,6 +101,36 @@ test('normal configuration can save with the actual empty pending error and the 
   assert.match(document.querySelector('.feedback-dialog').textContent, /新剪发/);
 });
 
+test('手机收银抽屉共用手柄和关闭入口，切换弹层不提交账务', async () => {
+  const f = fixture();
+  await ui.mount(Cashier); await settle();
+  const tap = async selector => { document.querySelector(selector).click(); await settle(); };
+  const sheet = selector => {
+    const surface = document.querySelector('.app-modal-backdrop.justify-end > ' + selector);
+    assert.ok(surface && !surface.closest('[inert]'), selector);
+    assert.equal(surface.querySelector('.h-1.rounded-full'), null, '手柄由抽屉样式统一绘制');
+    assert.equal(surface.querySelectorAll('button.sheet-close[aria-label]').length, 1);
+    return surface;
+  };
+  const actions = document.querySelector('.customer-quick-actions');
+  assert.equal(actions.querySelectorAll(':scope > button').length, 2);
+  await tap('.customer-open');
+  const detail = sheet('.member-detail-sheet');
+  await tap('.member-edit-btn');
+  sheet('.profile-sheet');
+  assert.ok(detail.closest('[inert]'));
+  await tap('.profile-sheet .sheet-close');
+  assert.equal(sheet('.member-detail-sheet'), detail);
+  await tap('.member-close');
+  for (const type of ['recharge', 'consume']) {
+    await tap('.customer-' + type);
+    sheet('.' + type + '-sheet');
+    await tap('.sheet-close');
+    assert.equal(document.querySelector('.app-modal-backdrop'), null);
+  }
+  assert.equal(f.writes.length, 0);
+});
+
 test('member view reads one page, has accurate visit semantics and hides irrelevant cashier actions', async () => {
   const f = fixture(); await ui.mount(Members, { workspace: f.workspace, writable: true, cashierWritable: false, feature: () => true, showSearch: true, memberNotesLabel: '注意事项' }); await settle();
   assert.equal(f.reads.filter(row => row.method === 'listMembers').length, 1);
