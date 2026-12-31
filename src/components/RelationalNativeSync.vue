@@ -1,22 +1,27 @@
 <template>
+  <div v-if="!online && !showSyncCard" class="cloud-readonly" role="status">
+    <span>云账本离线，只能查阅。联网后可扣款、充值。</span>
+    <button type="button" @click="$emit('reconnect')">重新连接</button>
+  </div>
   <section v-if="showSyncCard" class="book-panel book-stack" aria-label="本机同步">
     <div class="book-actions book-between">
       <p role="status">{{ label }}<template v-if="workspace.state.pendingCount"> · {{ workspace.state.pendingCount }} 笔待核对</template></p>
       <button type="button" :disabled="workspace.state.syncStatus === 'syncing' || workspace.state.blockedEpoch" @click="$emit('reconnect')">检查连接并同步</button>
     </div>
     <p v-if="workspace.state.blockedEpoch" class="book-alert" role="alert">{{ blockedMessage }}本机账本已暂停记账，请由店主核对原待办和备份。</p>
-    <div v-if="workspace.state.blockedEpoch && workspace.state.syncError !== 'STORE_MISMATCH'" class="book-stack">
+    <p v-if="workspace.state.blockedEpoch && !owner" class="book-muted">这台手机暂时不能记账，请联系店主处理；店主处理好之前，请不要重复录入。</p>
+    <div v-if="workspace.state.blockedEpoch && owner && workspace.state.syncError !== 'STORE_MISMATCH'" class="book-stack">
       <button type="button" :disabled="working || !online" @click="prepare">核对云端账本</button>
       <template v-if="target">
-        <p class="book-break">云端账本代际：{{ target.ledgerEpoch }}。<template v-if="crossEpoch">旧单须和恢复后的流水或备份核对，再逐笔保存。</template></p>
-        <p v-if="!crossEpoch && workspace.state.syncError === 'CURSOR_AHEAD'" role="alert">本机水位高于同代际云端水位，不能重建。请运维核对数据库目标和恢复记录。</p>
+        <p class="book-break">云端账本已是新的版本（代际 {{ target.ledgerEpoch }}）。<template v-if="crossEpoch">旧单须和恢复后的流水或备份核对，再逐笔保存。</template></p>
+        <p v-if="!crossEpoch && workspace.state.syncError === 'CURSOR_AHEAD'" role="alert">这台手机的同步进度比云端更靠前，不能自动重建。请联系服务提供方核对云端数据和恢复记录。</p>
         <template v-if="canRebuild">
-          <label><input v-model="confirmed" type="checkbox" :disabled="working"> 已核对原待办，同意用云端账本重建此手机副本</label>
+          <label><input v-model="confirmed" type="checkbox" :disabled="working"> 我已核对原待办，同意用云端账本重建这台手机上的账本副本</label>
           <div class="book-actions">
             <button type="button" :disabled="working || !online || !confirmed" @click="rebuild">重建本机副本</button>
             <button v-if="rebuilding" type="button" @click="workspace.cancelRebuild()">取消重建</button>
           </div>
-          <p v-if="rebuilding" role="status">正在读取并核对云端流水…</p>
+          <p v-if="rebuilding" role="status">正在读取并核对云端流水，已用 {{ rebuildSeconds }} 秒。可以随时“取消重建”，取消后本机原账本保持不变。</p>
         </template>
       </template>
     </div>
@@ -36,7 +41,7 @@
             <label>核对结论<select v-model="decisions[row.id]" :disabled="working">
               <option value="">请选择</option>
               <option value="covered">原单金额已在云端或恢复记录中核对</option>
-              <option value="manual">已登记，由店主人工作后续处理</option>
+              <option value="manual">已登记，由店主人工后续处理</option>
             </select></label>
             <button type="button" :disabled="working || !online || !decisions[row.id]" @click="review(row.id)">确认并保存原单</button>
           </div>
@@ -48,13 +53,16 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onScopeDispose, reactive, ref, watch } from 'vue';
+import { syncStatusLabel } from '../sync-status.js';
 import { displayCents } from '../relational-presentation.js';
 import { androidBackupDocuments } from '../android-backup-documents.js';
 import { canonicalJSON } from '../canonical-json.js';
 const props = defineProps({ workspace: Object, online: Boolean, owner: Boolean });
 defineEmits(['reconnect']);
-const working = ref(false), message = ref(''), failed = ref(false);
+const working = ref(false), message = ref(''), failed = ref(false), rebuildSeconds = ref(0);
+let rebuildTimer = null;
+onScopeDispose(() => clearInterval(rebuildTimer));
 const confirmed = ref(false), rebuilding = ref(false), decisions = reactive({});
 const target = computed(() => props.workspace.state.rebuildTarget);
 const crossEpoch = computed(() => target.value && target.value.ledgerEpoch !== props.workspace.state.book?.ledgerEpoch);
@@ -68,15 +76,7 @@ const showSyncCard = computed(() => {
 watch(() => target.value?.ledgerEpoch, () => { confirmed.value = false; for (const id of Object.keys(decisions)) delete decisions[id]; });
 const blockedMessage = computed(() => cursorBlocked.value
   ? '云端同步历史与本机水位不一致。' : '云端账本归属或代际已变化。');
-const label = computed(() => {
-  const state = props.workspace.state;
-  if (state.blockedEpoch) return '账本需要店主核对';
-  if (!state.replicaReady) return '请联网完成首次账本同步';
-  if (!props.online) return '当前离线，可查看已同步资料；记账需联网确认';
-  if (state.syncStatus === 'syncing') return '正在同步';
-  if (state.syncStatus === 'confirmed') return '云端已确认';
-  return '本机账本，等待同步';
-});
+const label = computed(() => syncStatusLabel(props.workspace.state, props.online));
 async function act(work) {
   if (working.value) return;
   working.value = true; message.value = ''; failed.value = false;
@@ -121,11 +121,18 @@ function rebuild() {
   if (!confirmed.value || !target.value || !canRebuild.value) return;
   const epoch = target.value.ledgerEpoch;
   void act(async () => {
-    rebuilding.value = true;
+    rebuilding.value = true; rebuildSeconds.value = 0;
+    clearInterval(rebuildTimer); rebuildTimer = setInterval(() => { rebuildSeconds.value += 1; }, 1000);
     try {
       const value = await props.workspace.rebuildReplica(epoch);
       return '本机副本已重建：' + value.memberCount + ' 位会员、' + value.entryCount + ' 笔云端流水。';
-    } finally { rebuilding.value = false; confirmed.value = false; }
+    } finally { clearInterval(rebuildTimer); rebuilding.value = false; confirmed.value = false; }
   });
 }
 </script>
+
+<style scoped>
+.cloud-readonly { display: flex; align-items: center; gap: 10px; background: #fff8e9; color: #79440c; padding: 5px 12px; border: 1px solid #f4dfb6; border-radius: 12px; font-size: 13px; }
+.cloud-readonly span { flex: 1; }
+.cloud-readonly button { min-height: 44px; color: #086650; font-weight: 650; }
+</style>

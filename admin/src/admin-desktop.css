@@ -1,0 +1,53 @@
+/* 商家后台桌面端补充样式(D 路新增)。在 style.css 与 relational-workspace.css 之后加载。
+   焦点环颜色/粗细、弹窗拖拽条、鼠标指针等通用桌面规则由 src/desktop-common.css 提供,这里只放它没覆盖的部分。 */
+
+/* D-20:Tailwind v4 的 border 默认是 currentColor,统一默认边框色为浅灰,
+   写在 base 层,任何 border-* 颜色工具类都能覆盖。 */
+@layer base {
+  *, ::after, ::before, ::backdrop, ::file-selector-button {
+    border-color: #e2e8f0;
+  }
+}
+
+/* D-30:desktop-common.css 的焦点环只列了常见控件;这里补上其余可聚焦元素(如 div[role]、表格滚动区),
+   取值与它一致(3px #167c68)。不放进 layer,这样能压过单个控件上的 focus:outline-none;
+   :focus-visible 只在键盘操作时出现,鼠标点击不受影响。 */
+:focus-visible {
+  outline: 3px solid #167c68;
+  outline-offset: 2px;
+}
+
+.merchant-workspace { background: #f4f7f6; }
+.merchant-sidebar { background: linear-gradient(175deg,#0d433d,#0b3532); box-shadow: none; }
+.merchant-sidebar h1 { font-size: 17px; }
+.merchant-sidebar h1 + span { font-size: 12px; padding: 0; border: none; color: #b5dbd4; background: transparent; }
+.merchant-sidebar nav button { font-size: 14px; color: #d5e9e4; font-weight: 550; min-height: 40px; }
+.merchant-sidebar nav button:hover { background: #ffffff15; color: white; }
+.merchant-sidebar nav button[aria-current="page"] { background: #d9f5e9; color: #064c40; font-weight: 700; box-shadow: none; }
+.merchant-sidebar > div:last-child, .merchant-sidebar > div:first-child > div { border-color: #ffffff1f; }
+.merchant-sidebar > div:last-child > div { background: #ffffff0c; border-color: #ffffff22; }
+.merchant-sidebar button:focus-visible { outline-color: #86f1d2; }
+.merchant-bar { box-shadow: none; gap: 12px; min-height: 68px; }
+.merchant-bar button { font-size: 13px; }
+.merchant-bar > div:last-child { flex-wrap: wrap; }
+.merchant-bar > div:last-child button:last-child { color: #586961; }
+.merchant-workspace .member-search .customer-filter-control { position: relative; }
+.merchant-workspace .member-search .customer-filter-trigger { display: grid; place-items: center; background: white; border: 1px solid #d7e2df; border-radius: 10px; width: 44px; height: 44px; }
+.merchant-workspace .member-search .customer-filter-menu { position: absolute; z-index: 5; top: calc(100% + 8px); right: 0; width: 255px; max-width: 75vw; padding: 6px; border: 1px solid #d7e2df; background: white; border-radius: 12px; box-shadow: var(--app-elevated-shadow); overflow-y: auto; }
+.merchant-workspace .customer-filter-menu button { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 9px 10px; text-align: left; border-radius: 8px; }
+.merchant-workspace .customer-filter-menu strong, .merchant-workspace .customer-filter-menu small { display: block; }
+.merchant-workspace .customer-filter-menu p, .merchant-workspace .customer-filter-menu small { color: #53665e; font-size: 12px; }
+.merchant-workspace .customer-filter-menu p { padding: 6px 10px; }
+.merchant-workspace .customer-filter-menu button:is(:hover,[aria-checked="true"]) { background: #e7f4ee; color: #0b6753; }
+@media (max-width: 830px) {
+  .merchant-bar { height: auto; flex-wrap: wrap; padding: 10px 14px; }
+  .merchant-bar > div:last-child { gap: 4px; }
+  .merchant-workspace main { padding: 14px; }
+}
+/* 表格行内的数字/编号保持等宽对齐。 */
+table .font-mono { font-variant-numeric: tabular-nums; }
+
+/* 操作系统请求减少动效时,取消按压过渡。 */
+@media (prefers-reduced-motion: reduce) {
+  .btn-press { transition: none; }
+}

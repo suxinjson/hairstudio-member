@@ -13,6 +13,25 @@ function money(value, positive = false) { const amount = parseCents(value); if (
 function list(value, max, label) { if (!Array.isArray(value) || value.length > max) throw bad(label + '数量无效'); return value; }
 export const emptyConfiguration = () => ({ version: '0', services: [], rechargePlans: [], rechargeSettings: { giftEnabled: true, giftRateBasisPoints: 1000 } });
 
+// Only the captured lines describe the sale. Current catalogue names and prices
+// may have changed, and several services can share a price.
+export function consumptionSummary({ items, itemsSummary }) {
+  const saved = itemsSummary?.trim();
+  const lines = items?.filter(row => row.name?.trim()) || [];
+  if (!lines.length) return saved || '消费';
+  if (lines.length === 1 && !lines[0].serviceId && ['自定义消费', '消费', '消费扣款'].includes(lines[0].name.trim()) && saved) return saved;
+  let summary = '';
+  for (const [index, item] of lines.entries()) {
+    const label = item.name.trim() + (item.quantity > 1 ? ' ×' + item.quantity : '');
+    const next = summary ? summary + '、' + label : label;
+    // Keep complete names, including surrogate pairs, within the wire limit.
+    const suffix = index + 1 < lines.length ? '…等' + lines.length + '项' : '';
+    if (next.length + suffix.length > 512) return summary + '…等' + lines.length + '项';
+    summary = next;
+  }
+  return summary;
+}
+
 export function configurationInput(input) {
   fields(input, ['expectedVersion', 'services', 'rechargePlans', 'rechargeSettings']); version(input.expectedVersion);
   const services = list(input.services, 500, '服务项目').map(row => { fields(row, ['id', 'name', 'priceCents']); money(row.priceCents); return { id: id(row.id), name: str(row.name, 128, '服务项目名称'), priceCents: row.priceCents }; });

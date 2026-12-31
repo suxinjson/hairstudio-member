@@ -1,4 +1,5 @@
 import { displayCents } from './relational-presentation.js';
+import { backupStatus } from './backup-status.js';
 
 export const NOTICE_TYPES = [
   { value: 'notice', label: '通知' },
@@ -29,14 +30,21 @@ export function debtNoticeVersion(members, ledgers = []) {
     .sort(([a], [b]) => a.localeCompare(b)));
 }
 
-export function systemNotices({ dashboard = {}, relationalBalances, debtVersion = '', state = {}, storageError = '', isWeb = false, availableUpdate = null }) {
+const NOTE_PREVIEW_LIMIT = 120;
+// 发版说明过长时只在提醒里显示开头，完整内容在更新页查看。
+const previewNotes = notes => { const text = String(notes).trim(); return text.length > NOTE_PREVIEW_LIMIT ? text.slice(0, NOTE_PREVIEW_LIMIT) + '…' : text; };
+// 底层异常多为英文或技术描述；只有中文说明才直接展示给店主。
+const storageDetail = error => /[\u4e00-\u9fa5]/.test(String(error)) ? '：' + error : '';
+
+// backup: { lastBackupAt: 毫秒时间戳|null, hasLedgerData: boolean, now?, staleDays? }，由收银界面读取 backup-status.js 后传入。
+export function systemNotices({ dashboard = {}, relationalBalances, debtVersion = '', state = {}, storageError = '', isWeb = false, availableUpdate = null, backup = null }) {
   const notices = [];
   const add = (id, type, title, body, version, action, actionLabel, required = false) => notices.push({
     id: 'system:' + id, source: 'system', type, title, body, version, action, actionLabel,
     buttonLabel: required ? '' : '我知道了', allowDelete: !required, showInHeader: true, required
   });
   if (storageError) add('storage', 'warning', '账本需要恢复',
-    '当前账本无法读取：' + storageError + '。请从有效备份恢复，恢复前会保留原始数据。', storageError, 'backup-files', '打开备份恢复', true);
+    '当前账本无法读取' + storageDetail(storageError) + '。请从有效备份恢复，恢复前会保留原始数据。', storageError, 'backup-files', '打开备份恢复', true);
   if (state.bindingRecovery) add('recovery', 'warning', '请核对并加载云端账本',
     '登录已恢复，请先核对并加载云端账本 · 暂停记账。', 'recovery', 'account', '前往核对', true);
   else if (state.status === 'conflict' || isWeb && (state.error || state.pending)) add('connection', 'warning', '账本需要核对',
@@ -56,8 +64,15 @@ export function systemNotices({ dashboard = {}, relationalBalances, debtVersion 
     const amount = relationalBalances ? displayCents(relationalBalances.debtCents.replace(/^-/, '')) : (dashboard.totalDebt / 100).toFixed(2);
     add('debt', 'reminder', count + ' 位会员尚有欠款', '待收回 ¥' + amount + '，可查看欠款会员并办理充值或还款。', debtVersion, 'debt', '查看欠款会员');
   }
+  if (backup && !storageError && !isWeb) {
+    const status = backupStatus(backup);
+    if (status.level === 'never' || status.level === 'stale') add('backup', 'reminder',
+      status.level === 'never' ? '还没有备份过账本' : '已 ' + status.days + ' 天没有备份账本',
+      '手机丢失或损坏时，没有外部备份就无法找回会员余额。请到“备份与恢复”导出并核验一份。',
+      status.level === 'never' ? 'never' : 'stale:' + backup.lastBackupAt, 'backup-files', '去备份');
+  }
   if (availableUpdate && !isWeb) add('update', 'notice', '发现新版本 ' + availableUpdate.versionName,
-    (availableUpdate.notes ? availableUpdate.notes + '\n\n' : '') + '可在应用更新页面下载并安装，现有账本会保留。',
+    (availableUpdate.notes ? previewNotes(availableUpdate.notes) + '\n\n' : '') + '点“前往更新”会打开更新页，由你决定何时下载并安装；现有账本会保留。',
     String(availableUpdate.versionCode), 'update', '前往更新');
   return notices;
 }

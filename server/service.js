@@ -12,6 +12,7 @@ import { provisionStore } from './provision-store.js';
 import { createRelationalLedger } from './relational-ledger.js';
 import { createLedgerExportJobs } from './relational-export-jobs.js';
 
+const ACCESS_WINDOW_MS = 15 * 60000;
 const sessionTimes = () => [new Date(Date.now() + 15 * 60000), new Date(Date.now() + 30 * 86400000)];
 let activeSynthesis = 0;
 const MAX_SYNTHESIS = 4;
@@ -146,7 +147,10 @@ export function createService(pool, { fetchFn, socketFn, recoveryPool } = {}) {
         const authorization = commercialGrant(deviceGrant(await ensureDevice(client, user, session.device_id, kind, deviceFingerprint, deviceName)), entitlements, user);
         // Keep the refresh credential stable. Accept the last rotated legacy credential,
         // including a refresh whose response was lost, without revoking other requests.
-        const accessToken = digest('access:' + refreshToken), [accessExpires] = sessionTimes();
+        // Stable inside one 15-minute window so concurrent or retried refreshes
+        // converge on one value, but rotated across windows: a leaked access
+        // token cannot be revived by later refreshes.
+        const accessToken = digest('access:' + refreshToken + ':' + Math.floor(Date.now() / ACCESS_WINDOW_MS)), [accessExpires] = sessionTimes();
         await client.query('UPDATE sessions SET previous_access_hash=CASE WHEN access_hash<>$1 THEN access_hash ELSE previous_access_hash END,previous_access_expires_at=CASE WHEN access_hash<>$1 THEN access_expires_at ELSE previous_access_expires_at END,access_hash=$1,access_expires_at=$2,client_kind=$3,expires_at=CASE WHEN $3=\'native\' THEN \'infinity\'::timestamptz ELSE expires_at END WHERE id=$4',
           [digest(accessToken), accessExpires, kind, session.id]);
         return { accessToken, refreshToken, user: publicUser(user), expiresAt: accessExpires.toISOString(), authorization, entitlements, storeProfile: await readStoreProfile(client, user.store_id) };
@@ -155,6 +159,15 @@ export function createService(pool, { fetchFn, socketFn, recoveryPool } = {}) {
       return next;
     },
     async logout(user) { await pool.query('UPDATE sessions SET revoked=true WHERE id=$1', [user.sessionId]); },
+    // Native sessions never expire by design (offline-first), so a lost phone
+    // needs an explicit way to cut every credential of the account.
+    async logoutAll(user) {
+      return transaction(pool, async client => {
+        const { rowCount } = await client.query('UPDATE sessions SET revoked=true WHERE user_id=$1 AND revoked=false', [user.id]);
+        await audit(client, { ...user, device_id: user.device_id }, 'logout_all', { sessions: rowCount });
+        return { success: true, revoked: rowCount };
+      });
+    },
     async deviceAuthorization(identity) {
       // Update the heartbeat before shared authorization locks are acquired. Multiple
       // sessions on the same phone must not both upgrade a shared device lock.

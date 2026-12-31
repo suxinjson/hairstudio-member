@@ -2,19 +2,28 @@
   <div 
     class="transaction-card" 
     :class="[typeClass, { expanded: isExpanded, reversed: entry.reversed }]"
-    @click="toggleDetail"
   >
-    <!-- 卡片主区域 -->
-    <div class="card-main">
+    <!-- 卡片主区域：整块是一个可展开的按钮（键盘 Enter / 空格，读屏播报展开状态） -->
+    <div
+      class="card-main"
+      role="button"
+      tabindex="0"
+      :aria-expanded="isExpanded"
+      :aria-controls="detailId"
+      @click="toggleDetail"
+      @keydown.enter.self.prevent="toggleDetail"
+      @keydown.space.self.prevent="toggleDetail"
+    >
       <!-- 左侧：类型徽章 + 会员信息 + 项目摘要 -->
       <div class="card-left">
         <div class="type-badge" :class="typeClass">
-          <span class="icon">{{ typeIcon }}</span>
+          <span class="icon" aria-hidden="true">{{ typeIcon }}</span>
+          <span class="sr-only">{{ typeLabel }}</span>
         </div>
         <div class="transaction-info">
           <strong class="member-name">{{ entry.memberName || memberName || entry.memberId }}</strong>
           <p class="transaction-summary">{{ summaryText }}</p>
-          <time class="transaction-time">{{ formatTime(entry.occurredAt) }}</time>
+          <time class="transaction-time" :datetime="entry.occurredAt">{{ formatBusinessTime(entry.occurredAt) }}</time>
         </div>
       </div>
       
@@ -31,14 +40,14 @@
         </div>
         <!-- 展开指示器 -->
         <div class="expand-indicator" :class="{ rotated: isExpanded }">
-          <ChevronDown :size="16" />
+          <ChevronDown :size="16" aria-hidden="true" />
         </div>
       </div>
     </div>
     
     <!-- 展开详情面板 -->
     <Transition name="expand">
-      <div v-if="isExpanded" class="card-detail" @click.stop>
+      <div v-if="isExpanded" :id="detailId" class="card-detail">
         <!-- 交易详情 -->
         <div class="detail-section">
           <h5 class="detail-title">交易详情</h5>
@@ -52,15 +61,11 @@
             <template v-if="entry.type === 'recharge' && entry.recharge">
               <div class="detail-item highlight">
                 <dt>实际支付</dt>
-                <dd class="success">¥{{ displayCents(entry.recharge.actualPayCents) }}</dd>
+                <dd class="success">{{ formatYuan(entry.recharge.actualPayCents) }}</dd>
               </div>
               <div class="detail-item highlight">
                 <dt>赠送金额</dt>
-                <dd class="success">¥{{ displayCents(entry.recharge.giftCents) }}</dd>
-              </div>
-              <div class="detail-item" v-if="entry.payments?.length">
-                <dt>付款方式</dt>
-                <dd>{{ entry.payments[0].method }}</dd>
+                <dd class="success">{{ formatYuan(entry.recharge.giftCents) }}</dd>
               </div>
             </template>
             
@@ -71,27 +76,27 @@
                 <dd>
                   <ul class="items-list">
                     <li v-for="(item, idx) in entry.items" :key="idx">
-                      <span class="item-name">{{ item.name }}</span>
+                      <span class="item-name">{{ consumptionLineName(item, entry) }}</span>
                       <span class="item-detail">× {{ item.quantity }}</span>
-                      <span class="item-price">¥{{ displayCents(item.lineTotalCents) }}</span>
+                      <span class="item-price">{{ formatYuan(item.lineTotalCents) }}</span>
                     </li>
                   </ul>
                 </dd>
               </div>
-              <div class="detail-item full-width" v-if="entry.remark">
-                <dt>服务备注</dt>
-                <dd class="remark">{{ entry.remark }}</dd>
-              </div>
-              <div class="detail-item" v-if="entry.payments?.length">
-                <dt>付款方式</dt>
-                <dd>{{ entry.payments.map(p => p.method).join(', ') }}</dd>
-              </div>
             </template>
+            <div class="detail-item full-width" v-if="entry.remark">
+              <dt>{{ entry.type === 'consume' ? '服务备注' : entry.type === 'recharge' ? '充值备注' : '冲正原因' }}</dt>
+              <dd class="remark selectable">{{ entry.remark }}</dd>
+            </div>
+            <div class="detail-item full-width" v-if="entry.payments?.length || entry.payMethod">
+              <dt>付款方式</dt>
+              <dd>{{ entry.payments?.map(p => p.method).join('、') || entry.payMethod }}</dd>
+            </div>
           </dl>
         </div>
         
         <!-- 技术信息 (折叠) -->
-        <details class="tech-info" @click.stop>
+        <details class="tech-info">
           <summary>技术信息</summary>
           <dl class="tech-list">
             <div><dt>流水单号</dt><dd class="mono selectable">{{ entry.id }}</dd></div>
@@ -107,7 +112,10 @@
         </details>
         
         <!-- 操作按钮区 -->
-        <div v-if="canReverse" class="card-actions">
+        <div v-if="canReverse || canCopy" class="card-actions">
+          <button v-if="canCopy" type="button" class="btn-copy" @click.stop="handleCopy">
+            {{ copyState === 'done' ? '已复制单号' : copyState === 'failed' ? '复制失败，请长按单号' : '复制单号' }}
+          </button>
           <button 
             v-if="canReverse" 
             type="button"
@@ -124,10 +132,11 @@
 </template>
 
 <script setup>
-import { computed, ref, nextTick } from 'vue';
+import { computed, onScopeDispose, ref } from 'vue';
 import { ChevronDown } from 'lucide-vue-next';
-import { displayCents, displayAbsoluteCents } from '../relational-presentation.js';
+import { consumptionLineName, consumptionLabel, formatBusinessTime, formatSignedYuan, formatYuan, formatYuanAbs } from '../relational-presentation.js';
 
+let sequence = 0;
 const props = defineProps({
   entry: { type: Object, required: true },
   workspace: { type: Object, required: true },
@@ -140,7 +149,10 @@ const props = defineProps({
 const emit = defineEmits(['reverse']);
 
 const isExpanded = ref(false);
-const cardRef = ref(null);
+const detailId = 'transaction-detail-' + (++sequence);
+const copyState = ref('');
+let copyTimer;
+onScopeDispose(() => clearTimeout(copyTimer));
 
 const typeClass = computed(() => {
   if (props.entry.type === 'recharge') return 'type-recharge';
@@ -153,6 +165,7 @@ const typeIcon = computed(() => {
   if (props.entry.type === 'consume') return '消';
   return '冲';
 });
+const typeLabel = computed(() => props.entry.type === 'recharge' ? '充值' : props.entry.type === 'consume' ? '消费' : '冲正');
 
 const amountClass = computed(() => {
   if (props.entry.type === 'recharge') return 'amount-positive';
@@ -161,20 +174,16 @@ const amountClass = computed(() => {
 });
 
 const summaryText = computed(() => {
-  if (props.entry.type === 'recharge' && props.entry.recharge) {
-    return `充值 ¥${displayCents(props.entry.recharge.actualPayCents)}`;
+  if (props.entry.type === 'recharge') {
+    return props.entry.recharge ? '充值 ' + formatYuan(props.entry.recharge.actualPayCents) : '会员充值';
   } else if (props.entry.type === 'consume') {
-    return props.entry.itemsSummary || '消费扣款';
+    return consumptionLabel(props.entry);
   } else {
     return '账务冲正';
   }
 });
 
-const formatAmount = computed(() => {
-  const delta = BigInt(props.entry.deltaCents || '0');
-  const prefix = delta > 0n ? '+' : delta < 0n ? '−' : '';
-  return `${prefix}¥${displayAbsoluteCents(props.entry.deltaCents)}`;
-});
+const formatAmount = computed(() => formatSignedYuan(props.entry.deltaCents || '0'));
 
 const balanceLabel = computed(() => {
   const balance = BigInt(props.entry.balanceAfterCents || '0');
@@ -186,63 +195,29 @@ const balanceClass = computed(() => {
   return balance < 0n ? 'danger' : '';
 });
 
-const formatBalance = computed(() => {
-  return `¥${displayAbsoluteCents(props.entry.balanceAfterCents)}`;
-});
+const formatBalance = computed(() => formatYuanAbs(props.entry.balanceAfterCents || '0'));
 
 const canReverse = computed(() => {
   return props.owner && 
          props.entry.type !== 'reversal' && 
          !props.entry.reversed;
 });
-
-function formatTime(isoString) {
-  const date = new Date(isoString);
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const yesterday = new Date(today - 86400000);
-  const entryDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  
-  const timeStr = date.toLocaleTimeString('zh-CN', { 
-    hour: '2-digit', 
-    minute: '2-digit',
-    hour12: false 
-  });
-  
-  if (entryDate.getTime() === today.getTime()) {
-    return `今天 ${timeStr}`;
-  } else if (entryDate.getTime() === yesterday.getTime()) {
-    return `昨天 ${timeStr}`;
-  } else {
-    return date.toLocaleString('zh-CN', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false
-    });
-  }
-}
+const canCopy = computed(() => Boolean(props.copyText || globalThis.navigator?.clipboard?.writeText));
 
 function toggleDetail() {
   isExpanded.value = !isExpanded.value;
-  if (isExpanded.value) {
-    nextTick(() => {
-      // 确保展开的卡片可见
-      const card = cardRef.value?.$el || cardRef.value;
-      card?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
-    });
-  }
 }
 
 async function handleCopy() {
-  if (!props.copyText) return;
   try {
-    await props.copyText(props.entry.id);
-    // 可以添加一个临时的提示
-  } catch (error) {
-    console.error('Copy failed:', error);
+    if (props.copyText) await props.copyText(props.entry.id);
+    else await globalThis.navigator.clipboard.writeText(props.entry.id);
+    copyState.value = 'done';
+  } catch {
+    copyState.value = 'failed';
   }
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => { copyState.value = ''; }, 2500);
 }
 
 defineExpose({ isExpanded });
@@ -256,7 +231,6 @@ defineExpose({ isExpanded });
   padding: 1rem;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
   transition: all 0.2s;
-  cursor: pointer;
 }
 
 .transaction-card:hover {
@@ -271,12 +245,19 @@ defineExpose({ isExpanded });
   opacity: 0.75;
 }
 
-/* 卡片主区域 */
+/* 卡片主区域：可展开的按钮，键盘聚焦时显示焦点环 */
 .card-main {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 0.75rem;
+  cursor: pointer;
+  border-radius: 0.75rem;
+}
+
+.card-main:focus-visible {
+  outline: 2px solid #047857;
+  outline-offset: 3px;
 }
 
 .card-left {
@@ -299,6 +280,7 @@ defineExpose({ isExpanded });
   font-weight: 900;
 }
 
+/* 语义色：充值 = 绿，消费 = 琥珀，冲正 = 紫；红色只留给欠款 / 负余额。 */
 .type-badge.type-recharge {
   background: rgb(236 253 245);
   color: #047857;
@@ -306,7 +288,7 @@ defineExpose({ isExpanded });
 
 .type-badge.type-consume {
   background: rgb(255 251 235);
-  color: #d97706;
+  color: #b45309;
 }
 
 .type-badge.type-reversal {
@@ -332,18 +314,21 @@ defineExpose({ isExpanded });
 }
 
 .transaction-summary {
-  font-size: 0.8125rem;
-  color: #64748b;
-  font-weight: 500;
-  margin: 0;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+  white-space: normal;
   overflow: hidden;
-  text-overflow: ellipsis;
+  color: #35544e;
+  font-weight: 600;
+  font-size: 0.875rem;
+  margin: 0;
 }
 
 .transaction-time {
   font-size: 0.75rem;
-  color: #94a3b8;
+  color: #64748b;
   font-weight: 500;
 }
 
@@ -366,6 +351,7 @@ defineExpose({ isExpanded });
   font-size: 1.125rem;
   font-weight: 900;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .amount-positive {
@@ -373,11 +359,11 @@ defineExpose({ isExpanded });
 }
 
 .amount-negative {
-  color: #dc2626;
+  color: #b45309;
 }
 
 .amount-neutral {
-  color: #7c3aed;
+  color: #6d28d9;
 }
 
 .status-badges {
@@ -394,13 +380,13 @@ defineExpose({ isExpanded });
 }
 
 .badge.reversed {
-  background: rgb(254 242 242);
-  color: #dc2626;
+  background: rgb(245 243 255);
+  color: #6d28d9;
 }
 
 .badge.pending {
   background: rgb(255 251 235);
-  color: #d97706;
+  color: #92400e;
 }
 
 .expand-indicator {
@@ -409,7 +395,7 @@ defineExpose({ isExpanded });
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #94a3b8;
+  color: #64748b;
   transition: transform 0.2s;
 }
 
@@ -471,10 +457,12 @@ defineExpose({ isExpanded });
 }
 
 .detail-item dd {
+  overflow-wrap: anywhere;
   font-size: 0.8125rem;
   font-weight: 700;
   color: #0f172a;
   margin: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .detail-item dd.success {
@@ -482,7 +470,7 @@ defineExpose({ isExpanded });
 }
 
 .detail-item dd.danger {
-  color: #dc2626;
+  color: #b42318;
 }
 
 .detail-item dd.remark {
@@ -500,6 +488,8 @@ defineExpose({ isExpanded });
   gap: 0.375rem;
 }
 
+.items-list li > .item-name { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.items-list li > :is(.item-price,.item-detail) { flex: none; }
 .items-list li {
   display: flex;
   justify-content: space-between;
@@ -520,8 +510,9 @@ defineExpose({ isExpanded });
 }
 
 .item-price {
-  color: #047857;
+  color: #b45309;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 /* 技术信息 */
@@ -573,7 +564,7 @@ defineExpose({ isExpanded });
 
 .tech-list dd.mono {
   font-family: 'SF Mono', 'Monaco', 'Consolas', monospace;
-  font-size: 0.625rem;
+  font-size: 0.6875rem;
 }
 
 .selectable {
@@ -601,13 +592,13 @@ defineExpose({ isExpanded });
 }
 
 .btn-reverse {
-  background: rgb(254 242 242);
-  color: #dc2626;
-  border: 1px solid rgb(252 165 165);
+  background: rgb(245 243 255);
+  color: #6d28d9;
+  border: 1px solid rgb(196 181 253);
 }
 
 .btn-reverse:hover:not(:disabled) {
-  background: rgb(254 226 226);
+  background: rgb(237 233 254);
 }
 
 .btn-reverse:disabled {

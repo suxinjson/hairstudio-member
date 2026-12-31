@@ -116,17 +116,22 @@ test('R01: insufficient-balance consumption requires fresh explicit consent befo
 test('R02: a recharge reversal producing debt previews its exact amount and requires consent', async t => {
   rows[0].balanceCents = '0';
   await ui.mount(Sale, { workspace, scope, type: 'reverse', member: { ...member(), balanceCents: '0' }, configuration, entry: { id: 'audit-recharge', type: 'recharge', deltaCents: '1000' } });
+  // 冲正原因必填（B-19）：不填时不得进入核对页。
+  ui.button('核对冲正').click(); await ui.nextTick();
+  assert.equal(document.querySelector('.feedback-dialog'), null); assert.ok(shown('请填写冲正原因'));
+  await ui.input('input[placeholder="填写冲正原因"]', '录入金额错误');
   ui.button('核对冲正').click(); await ui.nextTick();
   const { createReversal } = await import('../src/ledger-domain.js');
   assert.throws(() => createReversal({ originalKind: 'recharge', originalDeltaCents: '1000', currentBalanceCents: '0', allowDebt: false }), /撤销后会形成欠款/);
   assert.ok(document.querySelector('.feedback-dialog'));
   const box = document.querySelector('input[type=checkbox]');
   assert.ok(box); assert.equal(box.checked, false);
-  assert.ok(shown('-10.00')); assert.equal(ui.button('确认冲正').disabled, true);
+  assert.ok(shown('-¥10.00')); assert.equal(ui.button('确认冲正').disabled, true);
   assert.equal(posts.length, 0);
   box.click(); await ui.nextTick(); ui.button('确认冲正').click();
   await until(() => posts.length === 1);
   assert.equal(posts[0].draft.allowDebt, true);
+  assert.equal(posts[0].draft.reason, '录入金额错误');
   assert.equal(posts[0].draft.originalEntryId, 'audit-recharge');
   evidence(t, { originalRechargeCents: '1000', currentBalanceCents: '0', consentRequired: true, posted: posts.length });
 });
@@ -174,7 +179,8 @@ test('R05: delayed member A history cannot overwrite member B after closing and 
     return { items: [{ id: 'beta-entry', type: 'consume', deltaCents: '-100', balanceAfterCents: '400', itemsSummary: '乙会员专属交易', occurredAt: '2026-11-25T00:01:00.000Z' }], nextCursor: null };
   };
   await ui.mount(Members, membersProps()); await until(() => shown(a.name));
-  ui.button(a.name).click(); await until(() => requestedA);
+  // 会员资料与流水现在并行读取：等历史请求发出且详情抽屉已显示后再收起。
+  ui.button(a.name).click(); await until(() => requestedA && shown('收起档案'));
   ui.button('收起档案').click(); await ui.nextTick(); ui.button(b.name).click(); await until(() => shown('乙会员专属交易'));
   releaseA({ items: [{ id: 'alpha-entry', type: 'consume', deltaCents: '-200', balanceAfterCents: '300', itemsSummary: '甲会员专属交易', occurredAt: '2026-11-25T00:01:00.000Z' }], nextCursor: null });
   for (let i = 0; i < 5; i++) { await new Promise(resolve => setImmediate(resolve)); await ui.nextTick(); }
@@ -199,7 +205,7 @@ test('R06: lifetime totals use a separate complete aggregate and subtract revers
     requestedLimit = input.limit; return { items: history.slice(0, input.limit), nextCursor: 'more-history' };
   };
   await ui.mount(Members, membersProps()); await until(() => shown(member().name));
-  ui.button(member().name).click(); await until(() => requestedLimit === 15 && totalsMember === member().id && shown('累计净充值：'));
+  ui.button(member().name).click(); await until(() => requestedLimit === 5 && totalsMember === member().id && shown('累计净充值：'));
   await ui.nextTick();
   const label = [...document.querySelectorAll('.member-balance-panel .grid > div')].find(node => node.textContent.includes('累计净充值：'));
   assert.ok(label.textContent.includes('0.00'));
@@ -262,8 +268,9 @@ test('R09: an authorized Android cashier exposes logout and returns to the login
   ui.button('账号与设置').click(); await ui.nextTick();
   const account = [...document.querySelectorAll('button')].find(node => node.textContent.includes('账号与连接')); assert.ok(account); account.click(); await ui.nextTick();
   assert.ok(shown('账号与设备'));
-  const logout = [...document.querySelectorAll('button')].filter(node => /退出|切换账号|重新登录/.test(node.textContent));
+  const logout = [...document.querySelectorAll('button')].filter(node => /退出登录|切换账号|重新登录/.test(node.textContent));
   assert.equal(logout.length, 1);
+  assert.equal([...document.querySelectorAll('button')].filter(node => node.textContent.includes('退出所有设备')).length, 1);
   logout[0].click(); await until(() => shown('登录门店账号'));
   assert.equal(state.user, null);
   evidence(t, { authorized: true, logoutOrSwitchButtons: logout.length, returnedToLogin: true });

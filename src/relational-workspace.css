@@ -684,3 +684,51 @@
   box-shadow: 0 2px 6px rgba(22, 124, 104, 0.25);
 }
 .book-hint { color: #64748b; font-size: 12px; line-height: 1.5; }
+
+/* ===== C: 设置页吸底保存栏（语音 / 服务与价格 / 门店设置共用） ===== */
+.settings-savebar {
+  position: sticky;
+  bottom: calc(var(--app-nav-height, 0px) + var(--safe-bottom, 0px) + 8px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.08);
+  backdrop-filter: blur(6px);
+}
+.settings-savebar.is-dirty { border-color: #f59e0b; }
+@media (min-width: 1024px) {
+  /* 桌面端导航在左侧，没有底部导航栏 */
+  .settings-savebar { bottom: calc(var(--safe-bottom, 0px) + 12px); }
+}
+
+/* ===== B: 桌面金额键盘输入 / 打印（会员名单、流水、报表） ===== */
+/* 鼠标键盘环境下（RelationalSale 用 matchMedia 判定）直接显示金额输入框；手机仍用屏幕小键盘。
+   选择器特异性高于 mobile-workspace.css 里的 .consume-amount-input { display:none }。 */
+.app-shell .consume-sheet .consume-amount-input.consume-amount-input-visible {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  border-radius: 8px;
+}
+.app-shell .consume-sheet .consume-amount-input.consume-amount-input-visible:focus-visible {
+  outline: 3px solid #167c68;
+  outline-offset: 2px;
+}
+.print-only { display: none; }
+@media print {
+  .print-only { display: block !important; margin: 0 0 8px; font-size: 12pt; font-weight: 700; color: #000; }
+  .no-print, .app-header, nav.app-nav, .skip-link, .ledger-tabs, .header-search-area, .app-modal-backdrop { display: none !important; }
+  html, body, .app-shell { background: #fff !important; }
+  .app-shell .cashier-content, .app-shell main { max-width: none !important; margin: 0 !important; padding: 0 !important; }
+  .ledger-table-wrap, .member-table-wrap { max-height: none !important; overflow: visible !important; border: 0 !important; box-shadow: none !important; }
+  .ledger-table, .member-table { font-size: 9.5pt; }
+  .ledger-table thead th, .member-table thead th { position: static !important; background: #fff !important; border-bottom: 1px solid #000 !important; }
+  .ledger-table thead, .member-table thead { display: table-header-group; }
+  .ledger-table tr, .member-table tr { break-inside: avoid; }
+  .ledger-table td, .member-table td { max-width: none !important; white-space: normal !important; overflow: visible !important; text-overflow: clip !important; }
+  .reports-page * { box-shadow: none !important; }
+}

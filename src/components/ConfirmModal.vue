@@ -3,24 +3,26 @@
     v-if="modal"
     class="app-modal-backdrop feedback-backdrop fixed inset-0 z-[75] flex items-center justify-center p-5 animate-fade-in backdrop-blur-xs"
     @click.self="emit('cancel')"
+    @app-modal-escape.prevent="emit('cancel')"
   >
     <section
       class="app-modal-surface feedback-dialog confirm-dialog w-full max-w-sm bg-white text-center shadow-2xl"
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="confirm-modal-title"
+      aria-describedby="confirm-modal-message"
     >
       <div
         class="feedback-icon mx-auto"
         :class="modal.type === 'danger' ? 'feedback-icon-error' : 'confirm-icon-warning'"
       >
-        <span v-if="modal.type === 'danger'" aria-hidden="true">⚠️</span>
-        <span v-else aria-hidden="true">❓</span>
+        <TriangleAlert v-if="modal.type === 'danger'" :size="34" aria-hidden="true" />
+        <CircleHelp v-else :size="34" aria-hidden="true" />
       </div>
       <h2 id="confirm-modal-title" class="mt-4 text-2xl font-black text-slate-900">
         {{ modal.title }}
       </h2>
-      <p class="mt-2.5 text-base leading-relaxed text-slate-600 font-medium whitespace-pre-line text-center">
+      <p id="confirm-modal-message" class="mt-2.5 text-base leading-relaxed text-slate-600 font-medium whitespace-pre-line text-center">
         {{ modal.message }}
       </p>
       <div class="mt-6 grid grid-cols-2 gap-3">
@@ -36,7 +38,7 @@
           type="button"
           @click="emit('accept')"
           class="confirm-modal-submit h-13 rounded-2xl text-base font-black text-white shadow-md btn-press"
-          :class="modal.type === 'danger' ? 'bg-rose-600 hover:bg-rose-700 active:bg-rose-800 shadow-rose-500/25' : 'bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 shadow-indigo-500/25'"
+          :class="modal.type === 'danger' ? 'bg-rose-600 hover:bg-rose-700 active:bg-rose-800 shadow-rose-500/25' : 'bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 shadow-emerald-700/25'"
         >
           {{ modal.confirmText || '确定' }}
         </button>
@@ -46,6 +48,7 @@
 </template>
 
 <script setup>
+import { CircleHelp, TriangleAlert } from 'lucide-vue-next';
 defineProps({
   modal: { type: Object, default: null }
 });

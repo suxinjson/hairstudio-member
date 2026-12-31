@@ -26,7 +26,7 @@ export function createRelationalNativeSession({ device = cloudDeviceBridge,
   storage = globalThis.localStorage,
   access = createDeviceAccess({ vault: { async load() { return parse((await device.loadAccess()).access); },
     async save(value) { await device.saveAccess({ access: JSON.stringify(value) }); } } }) } = {}) {
-  const state = reactive({ ready: false, user: null, binding: null, deviceId: '', serverUrl: '', online: isOnline(),
+  const state = reactive({ ready: false, restoreFailed: false, user: null, binding: null, deviceId: '', serverUrl: '', online: isOnline(),
     deviceAccess: { allowed: false, features: [] }, storeProfile: normalizeStoreProfile(), syncLoginRequired: true, generation: 0, error: '', busy: false });
   let fingerprint = null, deviceName = '', accessToken = '', refreshToken = '', localId = null, unavailable = false, unsavedSession = false;
   let mutation = null, boot = null, refreshing = null, heartbeat = null;
@@ -40,6 +40,7 @@ export function createRelationalNativeSession({ device = cloudDeviceBridge,
   const metadata = () => ({ clientKind: 'native', deviceFingerprint: fingerprint, deviceName });
   const refreshPath = '/api/v1/auth/refresh';
   const logoutPath = '/api/v1/auth/logout';
+  const logoutAllPath = '/api/v1/auth/logout-all';
   const asJson = value => ({ method: 'POST', body: JSON.stringify(value) });
 
   async function exchange(origin, path, token, { signal, ...init } = {}, consume = response => response.json(), timeout = 15000) {
@@ -119,18 +120,28 @@ export function createRelationalNativeSession({ device = cloudDeviceBridge,
     await device.saveBookBinding({ binding: canonicalJSON(next) });
     state.binding = next; state.serverUrl = next.origin || ''; return next;
   }
+  // Android may recreate the WebView before encrypted storage is ready.
+  // Only retry reads that threw. Missing credentials and invalid data are not login grants.
+  async function readOnStart(load) {
+    try { return await load(); }
+    catch {
+      await new Promise(resolve => setTimeout(resolve, 250));
+      return load();
+    }
+  }
   async function init() {
     if (!boot) boot = (async () => {
-      const result = await device.getDeviceId({});
+      const result = await readOnStart(() => device.getDeviceId({}));
       if (typeof result.deviceId !== 'string' || !COMMAND_ID.test(result.deviceId)) throw new Error('设备标识无效');
       state.deviceId = result.deviceId; fingerprint = result.deviceFingerprint; deviceName = result.deviceName;
-      const saved = parse((await device.loadBookBinding()).binding);
+      const saved = parse((await readOnStart(() => device.loadBookBinding())).binding);
       if (saved) { state.binding = bookBinding(saved); state.serverUrl = state.binding.origin || ''; }
-      try { await access.initialize(state.deviceId); }
-      catch (error) { state.error = error.message; }
+      try { await readOnStart(() => access.initialize(state.deviceId)); }
+      catch (error) { state.error = error.message; state.restoreFailed = Boolean(state.binding); }
       if (state.binding) {
         let cached;
-        try { cached = parse((await device.loadSession()).session); } catch (error) { state.error ||= error.message; }
+        try { cached = parse((await readOnStart(() => device.loadSession())).session); }
+        catch (error) { state.error ||= error.message; state.restoreFailed = true; }
         if (cached?.v === 2 && cached.mode === state.binding.mode && cached.deviceId === state.deviceId && validUser(cached.user) && cached.user.storeId === state.binding.storeId &&
           sameUser(cached.user, access.cachedUser())) {
           if (cached.mode === 'standalone' && cached.localLicenseId === access.localLicense()?.id) localId = cached.localLicenseId;
@@ -147,7 +158,7 @@ export function createRelationalNativeSession({ device = cloudDeviceBridge,
   }
   function change(work) {
     if (mutation) return Promise.reject(new Error('账号操作正在进行'));
-    state.busy = true; state.error = ''; state.generation++;
+    state.busy = true; state.restoreFailed = false; state.error = ''; state.generation++;
     mutation = Promise.resolve().then(work).finally(() => { mutation = null; state.busy = false; publishAccess(); });
     return mutation;
   }
@@ -180,11 +191,20 @@ export function createRelationalNativeSession({ device = cloudDeviceBridge,
           return consume ? consume(response, () => { same(); assertCurrent(captured); }) : response.json();
         }, timeout);
         same(); assertCurrent(captured); unavailable = false; publishAccess(); return value;
-      } catch (error) { if (error.network || denied.has(error.code)) await revoked(error, captured); throw error; }
+      } catch (error) {
+        // Optional endpoints (voice, reports, etc.) may reject only that feature.
+        // Recheck core access, without ever retrying the rejected operation.
+        if (error.code === 'FEATURE_DISABLED' && path !== '/api/v1/device/authorization' && captured === state.generation) {
+          await session.heartbeat();
+        } else if (error.network || denied.has(error.code)) {
+          await revoked(error, captured);
+        }
+        throw error;
+      }
     };
     try { return await run(); }
     catch (error) {
-      if (error.status !== 401) throw error;
+      if (error.status !== 401 || denied.has(error.code)) throw error;
       assertCurrent(captured); await refresh(previous); assertCurrent(captured); same();
       try { return await run(); } catch (cause) { if (cause.status === 401) await revoked(cause, captured, { force: true }); throw cause; }
     }
@@ -197,6 +217,12 @@ export function createRelationalNativeSession({ device = cloudDeviceBridge,
   }
   const session = {
     state, init, request, requestStream, remote, publishAccess,
+    async retryRestore() {
+      if (state.user || mutation || !state.restoreFailed) return;
+      state.error = ''; state.restoreFailed = false; state.ready = false;
+      boot = null;
+      await init();
+    },
     authorize({ storeId, mode }) {
       if (mutation || state.binding?.mode !== mode || state.binding?.storeId !== storeId || !loggedIn()) throw sessionChanged();
       access.assert(options());
@@ -251,9 +277,26 @@ export function createRelationalNativeSession({ device = cloudDeviceBridge,
         } catch (error) { if (error.status !== 401) throw error; }
       });
     },
+    // Revokes every session of this account on the server first, so a failure
+    // (offline, rejected) leaves the local session intact and can be retried.
+    async logoutAll() {
+      return change(async () => {
+        const previous = accessToken, saved = refreshToken, origin = state.binding?.origin;
+        if (!isOnline() || !origin || !previous && !saved) throw new Error('退出所有设备需要联网并保持登录');
+        const renew = async () => (await exchange(origin, refreshPath, '', asJson({ refreshToken: saved, ...metadata() }))).accessToken;
+        try { await exchange(origin, logoutAllPath, previous || await renew(), asJson({})); }
+        catch (error) {
+          if (error.status !== 401 || !previous || !saved) throw error;
+          await exchange(origin, logoutAllPath, await renew(), asJson({}));
+        }
+        accessToken = ''; refreshToken = ''; unsavedSession = false; localId = null; state.user = null; state.syncLoginRequired = true;
+        state.storeProfile = normalizeStoreProfile(); access.disconnect(); publishAccess();
+        await serializeVault(() => device.clearSession());
+      });
+    },
     async heartbeat() {
-      if (heartbeat) return heartbeat;
       if (!isOnline()) { unavailable = true; publishAccess(); return; }
+      if (heartbeat) return heartbeat;
       if (state.binding?.mode !== 'cloud' || !state.user || mutation) { publishAccess(); return; }
       const generation = state.generation, original = state.user;
       heartbeat = (async () => {

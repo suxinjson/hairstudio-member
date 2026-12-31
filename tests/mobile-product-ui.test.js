@@ -4,24 +4,26 @@ import { vueUi } from './helpers/vue-ui.mjs';
 import { businessReportInput, businessReportResult } from '../src/relational-reports.js';
 import { prepareSale } from '../src/relational-sales.js';
 import { LICENSE_FEATURES } from '../src/license-policy.js';
+import { VoicePlayer } from '../src/voice-player.js';
+import { backupScopeKey, recordBackup } from '../src/backup-status.js';
 
 const bridge = new URL('./helpers/native-cashier-bridge.mjs', import.meta.url).href;
 const fixtureKey = Symbol.for('member.native-ui-fixture');
 const scope = { storeId: 'product-store', actorId: 'product-owner', deviceId: 'product-device-2026', ledgerEpoch: '00000000-0000-4000-8000-000000000126' };
 const member = { id: 'product-member', name: '产品回归会员', phone: '13800138001', notes: '喜欢自然发型', tags: [], version: '0', accountVersion: '0', balanceCents: '50000', createdAt: '2026-11-25T00:00:00Z', updatedAt: '2026-11-26T00:00:00Z', lastConsumeAt: null };
 const config = { version: '0', services: [{ id: 'cut', name: '剪发', priceCents: '3500' }, { id: 'care', name: '护理', priceCents: '8800' }], rechargePlans: [], rechargeSettings: { giftEnabled: true, giftRateBasisPoints: 1000 } };
-let ui, Sale, Members, Cashier, Configuration, Reports, Voice, Store, reactive;
+let ui, Sale, Members, Cashier, Configuration, Reports, Voice, Store, CustomerFilter, reactive;
 before(async t => {
-  ui = await vueUi(t, { modules: Object.fromEntries(['@capacitor/app', './relational-native-session.js', './relational-native-workspace.js', './native-update.js'].map(id => [id, bridge])) });
+  ui = await vueUi(t, { modules: Object.fromEntries(['@capacitor/app', './relational-native-session.js', './relational-native-workspace.js', './native-update.js', './relational-native-files.js'].map(id => [id, bridge])) });
   ({ reactive } = await import('vue'));
   const components = [];
-  for (const name of ['components/RelationalSale', 'components/RelationalMembers', 'NativeCashier', 'components/RelationalConfiguration', 'components/RelationalReports', 'components/VoiceSettings', 'components/StoreSettings']) components.push(await ui.component(new URL('../src/' + name + '.vue', import.meta.url)));
-  [Sale, Members, Cashier, Configuration, Reports, Voice, Store] = components;
+  for (const name of ['components/RelationalSale', 'components/RelationalMembers', 'NativeCashier', 'components/RelationalConfiguration', 'components/RelationalReports', 'components/VoiceSettings', 'components/StoreSettings', 'components/CustomerFilter']) components.push(await ui.component(new URL('../src/' + name + '.vue', import.meta.url)));
+  [Sale, Members, Cashier, Configuration, Reports, Voice, Store, CustomerFilter] = components;
 });
 afterEach(() => { ui.unmount(); delete globalThis[fixtureKey]; });
 async function settle() { for (let i = 0; i < 8; i++) { await new Promise(resolve => setImmediate(resolve)); await ui.nextTick(); } }
 const has = text => document.querySelector('#app').textContent.includes(text);
-async function until(check) { for (let i = 0; i < 100 && !check(); i++) await settle(); assert.ok(check(), document.body.textContent); }
+async function until(check) { for (let i = 0; i < 150 && !check(); i++) { await new Promise(resolve => setTimeout(resolve, 10)); await ui.nextTick(); } assert.ok(check(), document.body.textContent); }
 const review = async () => { document.querySelector('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })); await settle(); };
 function fixture({ online = true, mode = 'cloud' } = {}) {
   localStorage.clear();
@@ -157,6 +159,26 @@ test('embedded member scope preserves the search, reaches every range and submit
   assert.equal(f.writes.length, 0);
 });
 
+test('会员快捷筛选保留关键词，同步菜单状态，重复点选不再发起查询', async () => {
+  const f = fixture(); await ui.mount(Cashier); await settle();
+  const list = () => f.reads.filter(row => row.method === 'listMembers');
+  const scopes = document.querySelector('.member-scopes');
+  await ui.input('[aria-label="搜索会员"]', '1380');
+  const before = list().length;
+  ui.button('低余额', scopes).click(); await settle();
+  assert.equal(scopes.querySelector('[aria-pressed="true"]').textContent, '低余额');
+  assert.equal(list().at(-1).input.balance, 'low');
+  assert.equal(list().at(-1).input.search, '1380');
+  assert.ok(document.querySelector('.header-search .filter-active-dot'));
+  ui.button('低余额', scopes).click();
+  await new Promise(resolve => setTimeout(resolve, 180)); await settle();
+  assert.equal(list().length, before + 1);
+  ui.button('全部会员', scopes).click(); await settle();
+  assert.equal(document.querySelector('.header-search .filter-active-dot'), null);
+  assert.equal(list().at(-1).input.search, '1380');
+  assert.equal(f.writes.length, 0);
+});
+
 test('scope menu handles keyboard, outside taps, Android back and page changes', async () => {
   const f = fixture(); await ui.mount(Cashier); await settle();
   const trigger = () => document.querySelector('.customer-filter-trigger');
@@ -172,7 +194,7 @@ test('scope menu handles keyboard, outside taps, Android back and page changes',
   document.querySelector('[aria-label="搜索会员"]').dispatchEvent(new window.Event('pointerdown', { bubbles: true })); await settle();
   assert.equal(document.querySelector('[role="menu"]'), null);
   trigger().click(); await settle(); await f.listeners.get('backButton')(); await settle();
-  assert.equal(document.querySelector('[role="menu"]'), null); assert.equal(f.exits, 0); assert.equal(has('再按两次返回键'), false);
+  assert.equal(document.querySelector('[role="menu"]'), null); assert.equal(f.exits, 0); assert.equal(has('再按一次返回键'), false);
   trigger().click(); await settle(); ui.button('财务流水').click(); await settle();
   assert.equal(document.querySelector('.customer-filter-trigger'), null);
   ui.button('会员收银').click(); await settle(); assert.equal(trigger().getAttribute('aria-expanded'), 'false');
@@ -335,10 +357,67 @@ test('archived members expose history but no new cashier action or configuration
   assert.equal(f.reads.filter(row => row.method === 'getConfiguration').length, 0);
 });
 
+test('云账本核对扣款时断网保留项目并撤回确认，恢复后不会自动扣款', async () => {
+  const f = fixture();
+  await ui.mount(Cashier); await settle();
+  ui.button('为产品回归会员扣款').click(); await settle();
+  document.querySelector('.service-preset').click(); await settle();
+  ui.button('核对扣款').click(); await settle();
+  assert.ok(ui.button('确认扣款'));
+  f.session.state.online = false; await settle();
+  assert.equal(document.querySelector('.sale-review'), null);
+  assert.ok(has('网络已断开，暂不能入账'));
+  assert.ok(document.querySelector('.consume-review').disabled);
+  assert.ok(document.querySelector('.picked-summary').textContent.includes('剪发'));
+  await review();
+  assert.equal(document.querySelector('.sale-review'), null);
+  assert.equal(f.writes.length, 0);
+  f.session.state.online = true; await settle();
+  assert.equal(f.writes.length, 0);
+  ui.button('核对扣款').click(); await settle();
+  ui.button('确认扣款').click(); await settle();
+  assert.equal(f.writes.length, 1);
+  assert.equal(f.writes[0].draft.itemsSummary, '剪发');
+});
+
+test('独立离线账本断网仍能核对并完成本机扣款', async () => {
+  const f = fixture({ mode: 'standalone', online: false });
+  await ui.mount(Cashier); await settle();
+  assert.equal(has('云账本离线'), false);
+  ui.button('为产品回归会员扣款').click(); await settle();
+  document.querySelector('.service-preset').click(); await settle();
+  ui.button('核对扣款').click(); await settle();
+  ui.button('确认扣款').click(); await settle();
+  assert.equal(f.writes.length, 1);
+  assert.equal(f.writes[0].draft.amountCents, '3500');
+});
+
+test('回到前台需重新核验时展示恢复状态，核验期间的联网事件只补查一次', async () => {
+  const f = fixture();
+  await ui.mount(Cashier); await settle();
+  let checks = 0, release;
+  f.session.publishAccess = () => { f.session.state.deviceAccess.allowed = false; };
+  f.session.heartbeat = async () => {
+    if (++checks === 1) await new Promise(resolve => { release = resolve; });
+    f.session.state.deviceAccess.allowed = true;
+  };
+  f.listeners.get('appStateChange')({ isActive: false });
+  f.listeners.get('appStateChange')({ isActive: true }); await settle();
+  assert.ok(has('正在恢复连接'));
+  assert.equal(document.querySelector('input[autocomplete="current-password"]'), null);
+  window.dispatchEvent(new window.Event('online')); window.dispatchEvent(new window.Event('online'));
+  release(); await settle();
+  assert.equal(checks, 2);
+  assert.ok(has('产品回归会员'));
+  assert.equal(f.writes.length, 0);
+});
+
 test('header registration and the profile editor share online and standalone write availability', async () => {
   const f = fixture({ online: false }); await ui.mount(Cashier); await settle();
   assert.equal(ui.button('新增会员').disabled, true);
   assert.ok(has('云账本记账和修改资料需联网'));
+  assert.ok(has('云账本离线，只能查阅'));
+  assert.ok(ui.button('重新连接'));
   assert.equal(document.querySelector('.customer-consume'), null);
   ui.button('新增会员').click(); await settle();
   assert.equal(document.querySelector('.profile-sheet'), null);
@@ -443,4 +522,91 @@ test('automatic report refresh retains the most recently submitted scope while i
   f.workspace.state.revision++; await settle();
   assert.equal(pending.length, 2); assert.equal(document.querySelector('.cash-overview'), null);
   assert.ok(has('结束日期不能早于起始日期'));
+});
+
+// ---- 整合轮 I1：各路移交项接线 ----
+const archiveStub = (calls = []) => ({ canSave: true, native: true, calls, pending: () => null, forgetPreview() {},
+  async save() { calls.push('save'); return { status: 'saved-verified', fileName: 'book.json', byteLength: 10, contextChanged: false }; },
+  async chooseRestore() { return { status: 'cancelled' }; }, async restore() { return { status: 'restored' }; } });
+const key = (type, init = {}) => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: type, bubbles: true, cancelable: true, ...init }));
+test('standalone owners are reminded to back up, and a verified backup clears the reminder through the workbench event', async () => {
+  const f = fixture({ mode: 'standalone', online: false }); f.archive = archiveStub();
+  await ui.mount(Cashier); await settle(); f.workspace.state.revision++; await until(() => has('还没有备份过账本'));
+  ui.button('账号与设置').click(); await settle(); ui.button('数据备份与恢复').click(); await until(() => [...document.querySelectorAll('button')].some(button => button.textContent.trim() === '导出并核验外部文件'));
+  ui.button('导出并核验外部文件').click(); await until(() => has('外部文件已保存并读回核验'));
+  assert.equal(has('还没有备份过账本'), false); assert.equal(has('天没有备份账本'), false);
+  const backup = document.querySelector('[aria-label="账本备份和恢复"]');
+  assert.ok(backup);
+  ui.button('返回设置').click(); await settle(); ui.button('账号与连接').click(); await settle();
+  assert.ok(backup.closest('[style*="display: none"]'), '切到账号页后备份操作必须隐藏');
+  ui.button('返回设置').click(); await settle(); ui.button('数据备份与恢复').click(); await settle();
+  assert.equal(document.querySelector('[aria-label="账本备份和恢复"]'), backup);
+  assert.equal(backup.closest('[style*="display: none"]'), null);
+});
+test('a stale backup is reported with its age, and backups are not requested for empty books, cloud books or cashiers', async () => {
+  const scoped = backupScopeKey(scope), eight = 8 * 24 * 60 * 60 * 1000;
+  let f = fixture({ mode: 'standalone', online: false }); recordBackup(scoped, { fileName: 'old.json' }, Date.now() - eight);
+  await ui.mount(Cashier); await settle(); f.workspace.state.revision++; await until(() => has('已 8 天没有备份账本')); ui.unmount();
+  f = fixture({ mode: 'standalone', online: false }); recordBackup(scoped, { fileName: 'new.json' }, Date.now() - 1000);
+  await ui.mount(Cashier); await settle(); f.workspace.state.revision++; await settle(); await settle(); assert.equal(has('备份账本'), false); assert.equal(has('还没有备份过账本'), false); ui.unmount();
+  f = fixture({ mode: 'standalone', online: false }); const read = f.workspace.read;
+  f.workspace.read = async (method, input) => { const value = await read(method, input); if (method === 'reportBusiness') value.balances.memberCount = 0; return value; };
+  await ui.mount(Cashier); await settle(); f.workspace.state.revision++; await settle(); await settle(); assert.equal(has('还没有备份过账本'), false); ui.unmount();
+  f = fixture({ mode: 'standalone', online: false }); f.session.state.user.role = 'cashier';
+  await ui.mount(Cashier); await settle(); f.workspace.state.revision++; await settle(); await settle(); assert.equal(has('还没有备份过账本'), false); ui.unmount();
+  f = fixture({ mode: 'cloud' }); await ui.mount(Cashier); await settle(); f.workspace.state.revision++; await settle(); await settle(); assert.equal(has('还没有备份过账本'), false);
+});
+test('the account page keeps a sync status row for cloud books only, and its button syncs the workspace', async () => {
+  const f = fixture(); let syncs = 0; f.workspace.sync = async () => { syncs++; };
+  await ui.mount(Cashier); await settle(); ui.button('账号与设置').click(); await settle(); ui.button('账号与连接').click(); await settle();
+  assert.ok(document.querySelector('[aria-label="同步状态"]'));
+  const before = syncs; ui.button('立即同步').click(); await settle(); assert.equal(syncs, before + 1);
+  ui.button('退出所有设备').click(); await settle();
+  assert.match(document.querySelector('#confirm-modal-message').textContent, /云端会话.*联网核验或离线授权到期/);
+  ui.button('取消', document.querySelector('.confirm-dialog')).click(); await settle();
+  ui.unmount(); fixture({ mode: 'standalone', online: false }); await ui.mount(Cashier); await settle();
+  ui.button('账号与设置').click(); await settle(); ui.button('账号与连接').click(); await settle();
+  assert.equal(document.querySelector('[aria-label="同步状态"]'), null); assert.ok(has('独立离线账本'));
+});
+test('a blocked voice playback tells the cashier once to preview in voice settings; other failures stay silent; the subscription ends on unmount', async t => {
+  const listeners = new Set();
+  t.mock.method(VoicePlayer.prototype, 'onFailure', function onFailure(listener) { listeners.add(listener); return () => listeners.delete(listener); });
+  fixture(); await ui.mount(Cashier); await settle(); assert.equal(listeners.size, 1);
+  [...listeners][0]({ code: 'VOICE_TIMEOUT', blocked: false }); await settle(); assert.equal(has('语音被系统拦截'), false);
+  [...listeners][0]({ code: 'VOICE_PLAYBACK_BLOCKED', blocked: true }); await settle(); assert.ok(has('语音被系统拦截，请到语音设置试听一次'));
+  ui.unmount(); assert.equal(listeners.size, 0);
+});
+test('unsaved settings are flagged on the overview and confirmed before signing out; Esc and Android back close that confirmation first', async () => {
+  const f = fixture({ mode: 'standalone', online: false }); let logouts = 0; f.session.logout = async () => { logouts++; };
+  await ui.mount(Cashier); await settle(); ui.button('账号与设置').click(); await settle(); ui.button('门店设置').click(); await settle();
+  await ui.input('form input[maxlength="128"]', '门店草稿'); ui.button('返回设置').click(); await settle();
+  assert.ok(document.querySelector('#settings-dirty-store')?.textContent.includes('未保存'));
+  assert.equal(document.querySelector('[aria-label="服务与价格"]').getAttribute('aria-describedby'), 'settings-description-configuration');
+  assert.ok(document.getElementById('settings-description-configuration').textContent.includes('充值套餐'));
+  assert.equal(document.querySelector('[aria-label="门店设置"]').getAttribute('aria-describedby'), 'settings-dirty-store settings-description-store');
+  ui.button('账号与连接').click(); await settle();
+  ui.button('退出登录 / 切换账号').click(); await settle();
+  assert.ok(document.querySelector('[role="alertdialog"]')?.textContent.includes('有未保存的修改'));
+  assert.equal(document.activeElement.textContent.trim(), '继续编辑');
+  key('Escape'); await settle(); assert.equal(document.querySelector('[role="alertdialog"]'), null); assert.equal(logouts, 0);
+  ui.button('退出登录 / 切换账号').click(); await settle(); assert.ok(document.querySelector('[role="alertdialog"]'));
+  await f.listeners.get('backButton')(); await settle(); assert.equal(document.querySelector('[role="alertdialog"]'), null); assert.equal(logouts, 0);
+  ui.button('退出登录 / 切换账号').click(); await settle(); ui.button('退出并丢弃').click(); await settle(); assert.equal(logouts, 1);
+});
+test('signing out without unsaved settings does not ask for confirmation', async () => {
+  const f = fixture({ mode: 'standalone', online: false }); let logouts = 0; f.session.logout = async () => { logouts++; };
+  await ui.mount(Cashier); await settle(); ui.button('账号与设置').click(); await settle(); ui.button('账号与连接').click(); await settle();
+  ui.button('退出登录 / 切换账号').click(); await settle(); assert.equal(document.querySelector('[role="alertdialog"]'), null); assert.equal(logouts, 1);
+});
+test('the customer filter ignores the desktop sidebar when measuring the menu and still stops above the mobile bottom bar', async () => {
+  const nav = document.createElement('nav'); nav.className = 'app-nav'; nav.getBoundingClientRect = () => ({ top: 0, height: 900 });
+  const originalMedia = window.matchMedia;
+  try {
+    for (const [desktop, expected] of [[true, '380px'], [false, '44px']]) {
+      window.matchMedia = () => ({ matches: desktop });
+      await ui.mount(CustomerFilter, { open: true, filter: 'all' }); document.body.append(nav); await settle();
+      window.dispatchEvent(new window.Event('resize')); await settle();
+      assert.equal(document.querySelector('.customer-filter-menu').style.maxHeight, expected);
+    }
+  } finally { window.matchMedia = originalMedia; nav.remove(); }
 });

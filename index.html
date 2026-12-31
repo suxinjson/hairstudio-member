@@ -2,11 +2,11 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="format-detection" content="telephone=no" />
-    <meta name="theme-color" content="#0f172a" />
+    <meta name="theme-color" content="#ffffff" />
     <meta name="description" content="会员管家 - 单店会员、储值和收银系统" />
     <title>会员管家</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💳</text></svg>">
@@ -18,13 +18,14 @@
       .loading-screen{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#e9eeee;z-index:9999}
       .loading-spinner{width:40px;height:40px;border:3px solid #167c6820;border-top-color:#167c68;border-radius:50%;animation:spin 1s linear infinite}
       @keyframes spin{to{transform:rotate(360deg)}}
+      @media (prefers-reduced-motion:reduce){.loading-spinner{animation-duration:4s}}
     </style>
   </head>
-  <body class="bg-slate-900 text-slate-800 antialiased select-none min-h-screen">
+  <body class="bg-slate-100 text-slate-800 antialiased select-none min-h-screen">
     <!-- 加载屏幕 - 应用启动前显示 -->
     <div id="app">
       <div class="loading-screen">
-        <div class="loading-spinner"></div>
+        <div class="loading-spinner" role="status" aria-label="正在加载"></div>
       </div>
     </div>
     <script type="module" src="/src/main.js"></script>

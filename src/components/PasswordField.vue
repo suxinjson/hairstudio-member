@@ -4,7 +4,7 @@
       :autocomplete="autocomplete" :placeholder="placeholder" :required="required" :disabled="disabled"
       :minlength="minlength" :maxlength="maxlength" autocapitalize="none" autocorrect="off" :spellcheck="false"
       @input="emit('update:modelValue', $event.target.value)" />
-    <button type="button" class="password-toggle" :disabled="disabled" :aria-label="visible ? '隐藏密码' : '显示密码'"
+    <button type="button" class="password-toggle" :disabled="disabled" :aria-label="visible ? '隐藏密码' : '显示密码'" :title="visible ? '隐藏密码' : '显示密码'"
       :aria-pressed="visible" @click="toggle">
       <EyeOff v-if="visible" :size="20" aria-hidden="true" />
       <Eye v-else :size="20" aria-hidden="true" />

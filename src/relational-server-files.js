@@ -6,6 +6,7 @@ import { COMMAND_ID } from './relational-contract.js';
 import { ledgerEpochOf } from './ledger-epoch.js';
 
 const route = '/api/v2/backup/archive';
+const DOWNLOAD_LIMIT_BYTES = 256 * 1024 * 1024;
 const contentType = 'application/x-ndjson';
 const failure = (message, code = 'RESTORE_REVIEW_REQUIRED') => Object.assign(new Error(message), { code });
 const fileDigest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -26,9 +27,9 @@ async function* chunks(stream, checkpoint) {
     }
   } finally { try { await reader.cancel(); } catch {} reader.releaseLock(); }
 }
-async function bytesOf(file, checkpoint) {
+async function bytesOf(file, checkpoint, progress) {
   const hash = sha256Stream();
-  for await (const value of chunks(file.stream(), checkpoint)) hash.update(value);
+  for await (const value of chunks(file.stream(), checkpoint)) { hash.update(value); progress?.(hash.byteLength); }
   if (hash.byteLength !== file.size) throw failure('文件在读取期间变化');
   return hash.hex();
 }
@@ -40,7 +41,7 @@ function capture(value) {
   return value;
 }
 
-export function createServerArchiveFiles({ workspace, api, savePicker = globalThis.showSaveFilePicker?.bind(globalThis) }) {
+export function createServerArchiveFiles({ workspace, api, savePicker = globalThis.showSaveFilePicker?.bind(globalThis), downloadLimitBytes = DOWNLOAD_LIMIT_BYTES }) {
   const storage = workspace.storage;
   let lastPreview = null;
   const key = scope => 'hairstudio_v2_restore:' + identity(scope).join(':');
@@ -62,38 +63,64 @@ export function createServerArchiveFiles({ workspace, api, savePicker = globalTh
   }
   const upload = (suffix, query, file, signal) => api.requestStream(route + '/restore' + suffix + '?' + new URLSearchParams(query), undefined,
     { method: 'POST', body: file, headers: { 'Content-Type': contentType }, signal });
+  // 取回并逐帧校验整份备份;每个数据块交给 sink(用于写入磁盘或暂存在内存)。
+  async function fetchArchive(scope, signal, sink, progress) {
+    const transfer = sha256Stream();
+    const archive = await api.requestStream(route, async (response, assertSession) => {
+      if (!response.body || !response.headers.get('content-type')?.startsWith(contentType)) throw failure('服务器未返回账本备份文件');
+      const checkpoint = () => { signal?.throwIfAborted(); assertSession(); same(scope); };
+      async function* tap() {
+        for await (const value of chunks(response.body, checkpoint)) { transfer.update(value); await sink(value); progress?.(transfer.byteLength); yield value; }
+      }
+      return readRelationalArchive({ chunks: tap(), tables: PG_BACKUP_TABLES, engine: 'postgres', schemaVersion: 3, storeId: scope.storeId,
+        hash: hashFrame, validateRow: () => {}, checkpoint, onHeader: header => {
+          if (header.ledgerEpoch !== scope.ledgerEpoch) throw failure('备份账本代际已变化');
+        } });
+    }, { signal });
+    return { archive, transfer };
+  }
+  // 浏览器没有"另存为"选择器(Firefox / Safari)时的降级:接收并校验完整备份后用普通下载保存。
+  // 无法像选择器那样读回磁盘文件,因此结果状态是 'downloaded' 而不是 'saved-verified';
+  // 内存暂存有上限,超过时要求改用 Chrome / Edge。
+  const canDownload = !savePicker && typeof Blob === 'function' && typeof URL?.createObjectURL === 'function' && typeof document !== 'undefined';
   return {
-    canSave: Boolean(savePicker), pending,
-    async save({ signal } = {}) {
+    canSave: Boolean(savePicker), canDownload, downloadLimitBytes, pending,
+    async download({ signal, onProgress } = {}) {
+      if (!canDownload) throw failure('当前浏览器不支持下载备份文件，请改用 Chrome 或 Edge');
+      const scope = snapshot(), parts = []; let held = 0;
+      const { archive, transfer } = await fetchArchive(scope, signal, value => {
+        held += value.byteLength;
+        if (held > downloadLimitBytes) throw failure('备份超过 ' + Math.round(downloadLimitBytes / 1024 / 1024) + ' MiB，浏览器普通下载不可靠。请改用 Chrome 或 Edge 保存到磁盘', 'BACKUP_TOO_LARGE');
+        parts.push(value.slice());
+      }, onProgress);
+      same(scope); signal?.throwIfAborted();
+      const blob = new Blob(parts, { type: contentType });
+      if (blob.size !== archive.byteLength || transfer.byteLength !== archive.byteLength) throw failure('下载内容与校验的备份大小不一致');
+      const fileName = 'member-book-' + new Date().toISOString().slice(0, 10) + '.ndjson';
+      const url = URL.createObjectURL(blob), link = document.createElement('a');
+      try { link.href = url; link.download = fileName; document.body.append(link); link.click(); }
+      finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000); }
+      return { status: 'downloaded', digest: archive.digest, sha256: transfer.hex(), byteLength: archive.byteLength, fileName };
+    },
+    async save({ signal, onProgress } = {}) {
       if (!savePicker) throw failure('请使用支持选择外部保存位置的 Chrome 或 Edge 浏览器');
       const scope = snapshot();
       const handle = await savePicker({ suggestedName: 'member-book-' + new Date().toISOString().slice(0, 10) + '.ndjson',
         types: [{ description: '会员账本备份', accept: { [contentType]: ['.ndjson'] } }] });
       same(scope); const target = await handle.createWritable(); let closed = false;
       try {
-        const transfer = sha256Stream();
-        const archive = await api.requestStream(route, async (response, assertSession) => {
-          if (!response.body || !response.headers.get('content-type')?.startsWith(contentType)) throw failure('服务器未返回账本备份文件');
-          const checkpoint = () => { signal?.throwIfAborted(); assertSession(); same(scope); };
-          async function* tap() {
-            for await (const value of chunks(response.body, checkpoint)) { transfer.update(value); await target.write(value); yield value; }
-          }
-          return readRelationalArchive({ chunks: tap(), tables: PG_BACKUP_TABLES, engine: 'postgres', schemaVersion: 3, storeId: scope.storeId,
-            hash: hashFrame, validateRow: () => {}, checkpoint, onHeader: header => {
-              if (header.ledgerEpoch !== scope.ledgerEpoch) throw failure('备份账本代际已变化');
-            } });
-        }, { signal });
+        const { archive, transfer } = await fetchArchive(scope, signal, value => target.write(value), onProgress);
         same(scope); signal?.throwIfAborted(); await target.close(); closed = true;
         const saved = await handle.getFile();
         if (saved.size !== archive.byteLength || await bytesOf(saved, () => { signal?.throwIfAborted(); same(scope); }) !== transfer.hex()) throw failure('外部文件读回与服务器导出不同');
         return { status: 'saved-verified', digest: archive.digest, byteLength: archive.byteLength, fileName: saved.name };
       } finally { if (!closed) { try { await target.abort(); } catch {} } }
     },
-    async chooseRestore(file, { signal } = {}) {
+    async chooseRestore(file, { signal, onProgress } = {}) {
       fileLength(file); const scope = snapshot();
       if (pending(scope)) throw failure('请先核对原恢复任务');
       lastPreview = null;
-      const sha256 = await bytesOf(file, () => { signal?.throwIfAborted(); same(scope); });
+      const sha256 = await bytesOf(file, () => { signal?.throwIfAborted(); same(scope); }, onProgress);
       const id = crypto.randomUUID();
       const preview = await upload('/preview', { id, ledgerEpoch: scope.ledgerEpoch }, file, signal);
       same(scope);

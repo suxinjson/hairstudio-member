@@ -246,3 +246,53 @@ test('audit paging is bounded, ordered and excludes the cursor record', async ()
   await assert.rejects(platform.logs(identity, { limit: 1000 }), { status: 400 });
   await assert.rejects(platform.logs(identity, { before: '1 OR 1=1' }), { status: 400 });
 });
+
+test('platform login refunds successful attempts but still locks repeated failures', async () => {
+  for (let index = 0; index < 25; index++) await platform.login({ username: 'platform-root', password }, '127.0.0.1');
+  await pool.query('TRUNCATE login_limits');
+  for (let index = 0; index < 20; index++) await assert.rejects(platform.login({ username: 'platform-root', password: 'wrong-password-value' }, '127.0.0.1'), { status: 401 });
+  await assert.rejects(platform.login({ username: 'platform-root', password: 'wrong-password-value' }, '127.0.0.1'), { status: 429, code: 'RATE_LIMITED' });
+});
+test('store search treats percent and underscore literally', async () => {
+  await platform.createStore(identity, { username: 'literal-one', password, displayName: '店主', storeName: 'plain store' });
+  await platform.createStore(identity, { username: 'literal-two', password, displayName: '店主', storeName: '50%_store' });
+  assert.deepEqual((await platform.stores(identity, { search: '%' })).map(row => row.name), []);
+  assert.deepEqual((await platform.stores(identity, { search: '_' })).map(row => row.name), []);
+  assert.deepEqual((await platform.stores(identity, { search: '50%_' })).map(row => row.name), ['50%_store']);
+});
+test('database failures return fixed messages instead of constraint details', async () => {
+  const input = { username: 'duplicate-owner', password, displayName: '店主', storeName: '重复门店' };
+  assert.equal((await request('/api/platform/v1/stores', administrator.accessToken, input)).status, 201);
+  const response = await request('/api/platform/v1/stores', administrator.accessToken, input);
+  const body = await response.json();
+  assert.equal(response.status, 409);
+  assert.doesNotMatch(JSON.stringify(body), /duplicate|constraint|users_|violates/i);
+  assert.equal(body.code, 'REQUEST_FAILED');
+});
+test('access tokens rotate between windows, converge inside one, and logout-all revokes every session', async () => {
+  await activate(); const first = await merchant('native');
+  const sameWindow = await service.refresh(first.refreshToken, 'native');
+  assert.equal((await service.refresh(first.refreshToken, 'native')).accessToken, sameWindow.accessToken);
+  const realNow = Date.now;
+  try {
+    Date.now = () => realNow() + 16 * 60000;
+    const later = await service.refresh(first.refreshToken, 'native');
+    assert.notEqual(later.accessToken, sameWindow.accessToken);
+    assert.equal((await service.authenticate(later.accessToken)).id, first.identity.id);
+  } finally { Date.now = realNow; }
+  const other = await merchant('web');
+  const result = await service.logoutAll(first.identity);
+  assert.ok(result.revoked >= 2);
+  for (const token of [other.accessToken, sameWindow.accessToken]) await assert.rejects(service.authenticate(token), { status: 401 });
+  assert.equal(await service.refresh(first.refreshToken, 'native').then(() => 'ok', error => error.status), 401);
+  assert.ok((await pool.query("SELECT 1 FROM audit_events WHERE event='logout_all'")).rows.length === 1);
+});
+
+test('a blocked address cannot keep spending the target operator quota', async () => {
+  const { digest } = await import('../security.js');
+  await pool.query('TRUNCATE login_limits');
+  await pool.query('INSERT INTO login_limits(bucket,failures) VALUES($1,80)', [digest('platform:ip:203.0.113.9')]);
+  for (let index = 0; index < 5; index++) await assert.rejects(platform.login({ username: 'platform-root', password: 'wrong-password-value' }, '203.0.113.9'), { status: 429 });
+  assert.equal((await pool.query('SELECT 1 FROM login_limits WHERE bucket=$1', [digest('platform:user:platform-root')])).rows.length, 0);
+  assert.ok((await platform.login({ username: 'platform-root', password }, '198.51.100.4')).accessToken);
+});

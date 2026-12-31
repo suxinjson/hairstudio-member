@@ -6,7 +6,7 @@
       <span class="notice-auto-label">自动更新</span>
     </div>
     <slot />
-    <div class="notice-view-tabs" aria-label="提醒状态">
+    <div class="notice-view-tabs" role="group" aria-label="提醒状态">
       <button v-for="tab in tabs" :key="tab.value" type="button" :aria-pressed="view === tab.value" @click="view = tab.value">{{ tab.label }}<span>{{ tab.count }}</span></button>
     </div>
     <div v-if="!visible.length" class="notice-empty"><CheckCheck :size="36" aria-hidden="true" /><h3>{{ view === 'handled' ? '还没有已知晓的提醒' : '这里都处理好了' }}</h3><p>会员欠款、同步与账本提醒会在这里自动汇总。</p></div>

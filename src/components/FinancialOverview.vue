@@ -1,5 +1,5 @@
 <template>
-  <section class="financial-overview space-y-4" aria-label="经营概览">
+  <section ref="root" class="financial-overview space-y-4" aria-label="经营概览">
     <!-- 关键指标卡片区 -->
     <div class="hero-cards-grid">
       <!-- 今日收支卡片 -->
@@ -9,9 +9,9 @@
           <time class="card-date">{{ todayDate }}</time>
         </div>
         
-        <div v-if="todayLoading" class="card-loading">
-          <div class="spinner">⏳</div>
-          <p>加载中...</p>
+        <div v-if="todayLoading" class="card-loading" role="status">
+          <span class="spinner-ring" aria-hidden="true"></span>
+          <p>加载中…</p>
         </div>
         
         <template v-else-if="todayData">
@@ -19,54 +19,55 @@
             <!-- 实收充值 -->
             <div class="metric-box success">
               <span class="metric-label">实收充值</span>
-              <strong class="metric-value">¥{{ displayCents(todayData.netActualPayCents) }}</strong>
-              <span class="metric-sub">赠送 ¥{{ displayCents(todayData.netGiftCents) }}</span>
+              <strong class="metric-value">{{ formatYuan(todayData.netActualPayCents) }}</strong>
+              <span class="metric-sub">赠送 {{ formatYuan(todayData.netGiftCents) }}</span>
             </div>
             
             <!-- 消费扣款 -->
             <div class="metric-box warning">
               <span class="metric-label">消费扣款</span>
-              <strong class="metric-value">¥{{ displayCents(todayData.netConsumptionCents) }}</strong>
+              <strong class="metric-value">{{ formatYuan(todayData.netConsumptionCents) }}</strong>
               <span class="metric-sub">{{ todayData.consumeCount }} 笔交易</span>
             </div>
           </div>
           
-          <!-- 净收益指示器 -->
-          <div class="profit-indicator" :class="profitClass">
-            <span class="profit-label">净收益</span>
-            <strong class="profit-value">{{ profitSign }}¥{{ displayAbsoluteCents(todayProfit) }}</strong>
+          <!-- 两项相加的合计：口径待业务确认，标签只描述计算内容，不称「收益」 -->
+          <div class="profit-indicator neutral">
+            <span class="profit-label">实收充值 + 消费扣款<small>两项相加，不代表利润或现金流</small></span>
+            <strong class="profit-value">{{ formatYuan(todayProfit) }}</strong>
           </div>
         </template>
         
-        <p v-else-if="todayError" class="card-error">{{ todayError }}</p>
+        <p v-if="todayError" class="card-error" role="alert">{{ todayData ? '刷新失败，当前显示的是上一次结果：' : '' }}{{ todayError }}</p>
       </div>
 
       <!-- 本月汇总卡片 -->
       <div class="summary-card month-card">
         <h3 class="card-title">本月汇总 ({{ currentMonth }})</h3>
         
-        <div v-if="monthLoading" class="card-loading">
-          <div class="spinner">⏳</div>
+        <div v-if="monthLoading" class="card-loading" role="status">
+          <span class="spinner-ring" aria-hidden="true"></span>
+          <p>加载中…</p>
         </div>
         
         <template v-else-if="monthData">
           <div class="month-metrics">
             <div class="metric-item">
-              <span class="metric-label">累计实收</span>
-              <strong class="metric-value">¥{{ displayCents(monthData.netActualPayCents) }}</strong>
+              <span class="metric-label">本月实收充值</span>
+              <strong class="metric-value">{{ formatYuan(monthData.netActualPayCents) }}</strong>
             </div>
             <div class="metric-item">
-              <span class="metric-label">累计消费</span>
-              <strong class="metric-value">¥{{ displayCents(monthData.netConsumptionCents) }}</strong>
+              <span class="metric-label">本月消费扣款</span>
+              <strong class="metric-value consume">{{ formatYuan(monthData.netConsumptionCents) }}</strong>
             </div>
-            <div class="metric-item highlight">
-              <span class="metric-label">本月净收益</span>
-              <strong class="metric-value positive">¥{{ displayCents(monthProfit) }}</strong>
+            <div class="metric-item">
+              <span class="metric-label">实收 + 消费 合计<small>两项相加，口径待确认</small></span>
+              <strong class="metric-value">{{ formatYuan(monthProfit) }}</strong>
             </div>
           </div>
         </template>
         
-        <p v-else-if="monthError" class="card-error">{{ monthError }}</p>
+        <p v-if="monthError" class="card-error" role="alert">{{ monthData ? '刷新失败，当前显示的是上一次结果：' : '' }}{{ monthError }}</p>
       </div>
     </div>
 
@@ -76,23 +77,26 @@
       
       <div v-if="balances" class="health-grid">
         <div class="health-item">
-          <div class="health-icon">💰</div>
+          <div class="health-icon"><Wallet :size="24" aria-hidden="true" /></div>
           <div class="health-content">
             <span class="health-label">会员余额总计</span>
-            <strong class="health-value">¥{{ displayCents(balances.storedCents) }}</strong>
+            <strong class="health-value">{{ formatYuan(balances.storedCents) }}</strong>
           </div>
         </div>
         
         <div class="health-item" :class="{ warning: hasDebt }">
-          <div class="health-icon">{{ hasDebt ? '⚠️' : '✅' }}</div>
+          <div class="health-icon">
+            <TriangleAlert v-if="hasDebt" :size="24" aria-hidden="true" />
+            <CircleCheck v-else :size="24" aria-hidden="true" />
+          </div>
           <div class="health-content">
             <span class="health-label">待收欠款{{ balances.debtCount > 0 ? ` · ${balances.debtCount}人` : '' }}</span>
-            <strong class="health-value" :class="{ danger: hasDebt }">¥{{ displayAbsoluteCents(balances.debtCents) }}</strong>
+            <strong class="health-value" :class="{ danger: hasDebt }">{{ formatYuanAbs(balances.debtCents) }}</strong>
           </div>
         </div>
         
         <div class="health-item">
-          <div class="health-icon">👥</div>
+          <div class="health-icon"><Users :size="24" aria-hidden="true" /></div>
           <div class="health-content">
             <span class="health-label">在用会员</span>
             <strong class="health-value">{{ balances.memberCount }}<small> 人</small></strong>
@@ -115,7 +119,7 @@
               <line x1="10" x2="270" :y1="chartY('0')" :y2="chartY('0')" 
                 stroke="#cbd5e1" stroke-width="1" stroke-dasharray="2 2" />
               
-              <!-- 充值线 (绿色) -->
+              <!-- 充值线 (绿色实线) -->
               <polyline 
                 :points="chartPoints('netRechargeCreditCents')" 
                 fill="none" 
@@ -124,13 +128,14 @@
                 stroke-linecap="round" 
               />
               
-              <!-- 消费线 (橙色) -->
+              <!-- 消费线 (琥珀色虚线) -->
               <polyline 
                 :points="chartPoints('netConsumptionCents')" 
                 fill="none" 
-                stroke="#f59e0b" 
+                stroke="#b45309"
                 stroke-width="2" 
                 stroke-linecap="round" 
+                stroke-dasharray="5 3"
               />
             </svg>
             <div class="chart-legend">
@@ -138,6 +143,8 @@
               <span class="legend-item warning"><span class="dot"></span>消费</span>
             </div>
           </div>
+          <p v-else-if="weekLoading" class="insight-empty" role="status">加载中…</p>
+          <p v-else-if="weekError" class="insight-empty insight-error" role="alert">读取失败：{{ weekError }}</p>
           <p v-else class="insight-empty">暂无数据</p>
           <button type="button" class="insight-action">查看完整报表 →</button>
         </div>
@@ -152,24 +159,26 @@
               <strong class="count">{{ item.quantity }}次</strong>
             </li>
           </ol>
+          <p v-else-if="servicesLoading" class="insight-empty" role="status">加载中…</p>
+          <p v-else-if="servicesError" class="insight-empty insight-error" role="alert">读取失败：{{ servicesError }}</p>
           <p v-else class="insight-empty">暂无数据</p>
+          <button type="button" class="insight-action">查看项目报表 →</button>
         </div>
 
         <!-- 活跃会员 Top3 -->
         <div class="insight-card top-members">
           <h4 class="insight-title">本周活跃会员</h4>
           <ol v-if="topMembers.length" class="ranking-list">
-            <li 
-              v-for="(member, idx) in topMembers" 
-              :key="member.memberId" 
-              class="ranking-item clickable"
-              @click="$emit('view-member', member.memberId, member.name)"
-            >
-              <span class="rank" :class="rankClass(idx)">{{ rankEmoji(idx) }}</span>
-              <span class="name">{{ member.name }}</span>
-              <strong class="amount">¥{{ displayAbsoluteCents(member.netConsumptionCents) }}</strong>
+            <li v-for="(member, idx) in topMembers" :key="member.memberId" class="ranking-item clickable">
+              <button type="button" class="ranking-button" :aria-label="`${member.name}，本周消费 ${formatYuanAbs(member.netConsumptionCents)}，查看流水`" @click="$emit('view-member', member.memberId, member.name)">
+                <span class="rank" :class="rankClass(idx)">{{ idx + 1 }}</span>
+                <span class="name">{{ member.name }}</span>
+                <strong class="amount">{{ formatYuanAbs(member.netConsumptionCents) }}</strong>
+              </button>
             </li>
           </ol>
+          <p v-else-if="weekLoading" class="insight-empty" role="status">加载中…</p>
+          <p v-else-if="weekError" class="insight-empty insight-error" role="alert">读取失败：{{ weekError }}</p>
           <p v-else class="insight-empty">暂无数据</p>
         </div>
       </div>
@@ -178,11 +187,11 @@
     <!-- 快捷入口 -->
     <div class="quick-actions">
       <button type="button" class="action-btn primary" @click="$emit('view-ledger')">
-        <Receipt :size="20" />
+        <Receipt :size="20" aria-hidden="true" />
         <span>查看流水明细</span>
       </button>
       <button type="button" class="action-btn secondary" @click="$emit('view-reports')">
-        <BarChart3 :size="20" />
+        <BarChart3 :size="20" aria-hidden="true" />
         <span>完整经营报表</span>
       </button>
     </div>
@@ -191,14 +200,19 @@
 
 <script setup>
 import { computed, ref, watch, onMounted, onScopeDispose } from 'vue';
-import { Receipt, BarChart3 } from 'lucide-vue-next';
-import { displayCents, displayAbsoluteCents, todayBusiness, businessDays } from '../relational-presentation.js';
+import { BarChart3, CircleCheck, Receipt, TriangleAlert, Users, Wallet } from 'lucide-vue-next';
+import { formatYuan, formatYuanAbs, todayBusiness, businessDays } from '../relational-presentation.js';
+import { sharedRead } from './business-report-cache.js';
+import { useElementVisible, useStaleRefresh } from './business-view.js';
 
 const props = defineProps({
   workspace: { type: Object, required: true }
 });
 
 defineEmits(['view-ledger', 'view-reports', 'view-member']);
+
+const root = ref(null);
+const visible = useElementVisible(root);
 
 const todayLoading = ref(false);
 const todayError = ref('');
@@ -211,6 +225,8 @@ const monthData = ref(null);
 const weekTrend = ref([]);
 const topServices = ref([]);
 const topMembers = ref([]);
+const weekLoading = ref(false), weekError = ref('');
+const servicesLoading = ref(false), servicesError = ref('');
 
 const balances = computed(() => todayData.value?.balances || null);
 const hasDebt = computed(() => balances.value && BigInt(balances.value.debtCents || '0') < 0n);
@@ -225,6 +241,8 @@ const currentMonth = computed(() => {
   return `${Number(displayedDay.value.slice(5, 7))}月`;
 });
 
+// 注意：这是「实收充值 + 消费扣款」的直接相加（公式保持原状），是否是正确的经营口径待业务确认，
+// 见 docs/review/FIXES-B.md「待决策」B-47。界面只如实描述这个计算，不称之为收益。
 const todayProfit = computed(() => {
   if (!todayData.value) return '0';
   const recharge = BigInt(todayData.value.netActualPayCents || '0');
@@ -237,20 +255,6 @@ const monthProfit = computed(() => {
   const recharge = BigInt(monthData.value.netActualPayCents || '0');
   const consume = BigInt(monthData.value.netConsumptionCents || '0');
   return String(recharge + consume);
-});
-
-const profitClass = computed(() => {
-  const profit = BigInt(todayProfit.value);
-  if (profit > 0n) return 'positive';
-  if (profit < 0n) return 'negative';
-  return 'neutral';
-});
-
-const profitSign = computed(() => {
-  const profit = BigInt(todayProfit.value);
-  if (profit > 0n) return '+';
-  if (profit < 0n) return '−';
-  return '';
 });
 
 // 图表计算
@@ -290,74 +294,85 @@ function rankClass(idx) {
   return '';
 }
 
-function rankEmoji(idx) {
-  if (idx === 0) return '🥇';
-  if (idx === 1) return '🥈';
-  if (idx === 2) return '🥉';
-  return String(idx + 1);
-}
+// 每个读取都带请求序号：连续刷新时旧响应不能覆盖新数据；刷新期间保留旧值，不再把卡片换成转圈。
+const sequences = { today: 0, month: 0, week: 0, services: 0 };
+const weekRange = () => {
+  const today = todayBusiness();
+  const weekAgo = new Date(Date.parse(today + 'T00:00:00Z') - 6 * 86400000).toISOString().slice(0, 10);
+  return businessDays(weekAgo, today);
+};
 
 // 加载今日数据
 async function loadTodayData() {
-  todayLoading.value = true;
+  const request = ++sequences.today;
+  todayLoading.value = !todayData.value;
   todayError.value = '';
   try {
     const today = todayBusiness();
     const scope = businessDays(today, today);
-    const result = await props.workspace.read('reportBusiness', { ...scope, offsetMinutes: 480 });
+    const result = await sharedRead(props.workspace, 'reportBusiness', { ...scope, offsetMinutes: 480 });
+    if (request !== sequences.today) return;
     todayData.value = result.summary ? { ...result.summary, balances: result.balances } : null;
   } catch (error) {
-    todayError.value = error.message;
+    if (request === sequences.today) todayError.value = error.message;
   } finally {
-    todayLoading.value = false;
+    if (request === sequences.today) todayLoading.value = false;
   }
 }
 
 // 加载本月数据
 async function loadMonthData() {
-  monthLoading.value = true;
+  const request = ++sequences.month;
+  monthLoading.value = !monthData.value;
   monthError.value = '';
   try {
     const today = todayBusiness();
     const monthStart = today.slice(0, 7) + '-01';
     const scope = businessDays(monthStart, today);
-    const result = await props.workspace.read('reportBusiness', { ...scope, offsetMinutes: 480 });
+    const result = await sharedRead(props.workspace, 'reportBusiness', { ...scope, offsetMinutes: 480 });
+    if (request !== sequences.month) return;
     monthData.value = result.summary || null;
   } catch (error) {
-    monthError.value = error.message;
+    if (request === sequences.month) monthError.value = error.message;
   } finally {
-    monthLoading.value = false;
+    if (request === sequences.month) monthLoading.value = false;
   }
 }
 
 // 加载7日趋势
 async function loadWeekTrend() {
+  const request = ++sequences.week;
+  weekLoading.value = !weekTrend.value.length;
+  weekError.value = '';
   try {
-    const today = todayBusiness();
-    const weekAgo = new Date(Date.parse(today + 'T00:00:00Z') - 6 * 86400000).toISOString().slice(0, 10);
-    const scope = businessDays(weekAgo, today);
-    const result = await props.workspace.read('reportBusiness', { ...scope, offsetMinutes: 480 });
+    const result = await sharedRead(props.workspace, 'reportBusiness', { ...weekRange(), offsetMinutes: 480 });
+    if (request !== sequences.week) return;
     weekTrend.value = result.trend || [];
     topMembers.value = (result.ranking || []).slice(0, 3);
   } catch (error) {
-    console.error('Failed to load week trend:', error);
+    if (request === sequences.week) weekError.value = error.message;
+  } finally {
+    if (request === sequences.week) weekLoading.value = false;
   }
 }
 
 // 加载热门项目
 async function loadTopServices() {
+  const request = ++sequences.services;
+  servicesLoading.value = !topServices.value.length;
+  servicesError.value = '';
   try {
-    const today = todayBusiness();
-    const weekAgo = new Date(Date.parse(today + 'T00:00:00Z') - 6 * 86400000).toISOString().slice(0, 10);
-    const scope = businessDays(weekAgo, today);
-    const result = await props.workspace.read('reportBreakdown', { ...scope, kind: 'service', limit: 3 });
+    const result = await sharedRead(props.workspace, 'reportBreakdown', { ...weekRange(), kind: 'service', limit: 3 });
+    if (request !== sequences.services) return;
     topServices.value = (result.items || []).map(item => ({
       name: item.name,
       quantity: item.quantity,
       amount: item.amountCents
     }));
   } catch (error) {
-    console.error('Failed to load top services:', error);
+    if (request === sequences.services) servicesError.value = error.message;
+  } finally {
+    if (request === sequences.services) servicesLoading.value = false;
   }
 }
 
@@ -369,9 +384,12 @@ function loadAll() {
   loadTopServices();
 }
 
+// 账本变化只刷新可见的概览；隐藏时标记过期，切回来再刷新。
+const refresher = useStaleRefresh(visible, loadAll);
 watch(() => props.workspace.state.revision, () => {
-  if (props.workspace.state.book) loadAll();
+  if (props.workspace.state.book) refresher.notify();
 });
+watch(visible, shown => { if (shown) refresher.show(); });
 
 let dayTimer;
 function checkDay() {
@@ -384,11 +402,13 @@ onMounted(() => {
 });
 onScopeDispose(() => {
   clearInterval(dayTimer); window.removeEventListener('focus', checkDay); document.removeEventListener('visibilitychange', checkDay);
+  for (const key of Object.keys(sequences)) sequences[key]++;
 });
 </script>
 
 <style scoped>
 .financial-overview {
+  container-type: inline-size;
   max-width: 100%;
   padding-bottom: 1rem;
 }
@@ -472,11 +492,11 @@ onScopeDispose(() => {
 }
 
 .metric-box.warning .metric-value {
-  color: #d97706;
+  color: #b45309;
 }
 
 .metric-sub {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 600;
   color: #64748b;
 }
@@ -507,7 +527,7 @@ onScopeDispose(() => {
 .profit-indicator.neutral {
   background: #f8fafc;
   border-color: #cbd5e1;
-  color: #64748b;
+  color: #334155;
 }
 
 .profit-label {
@@ -551,8 +571,24 @@ onScopeDispose(() => {
   color: #0f172a;
 }
 
-.metric-item .metric-value.positive {
-  color: #047857;
+.metric-item .metric-value.consume {
+  color: #b45309;
+}
+
+.metric-item .metric-label small,
+.profit-label small {
+  display: block;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  color: #64748b;
+}
+
+.metric-value,
+.profit-value,
+.health-value,
+.amount,
+.count {
+  font-variant-numeric: tabular-nums;
 }
 
 /* 账户健康 */
@@ -673,7 +709,7 @@ onScopeDispose(() => {
   display: flex;
   align-items: center;
   gap: 0.375rem;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 700;
 }
 
@@ -693,11 +729,11 @@ onScopeDispose(() => {
 }
 
 .legend-item.warning {
-  color: #d97706;
+  color: #b45309;
 }
 
 .legend-item.warning .dot {
-  background: #f59e0b;
+  background: #b45309;
 }
 
 /* 排行榜 */
@@ -722,8 +758,26 @@ onScopeDispose(() => {
 }
 
 .ranking-item.clickable {
-  cursor: pointer;
+  padding: 0;
   transition: background 0.2s;
+}
+
+.ranking-button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+
+.ranking-button:focus-visible {
+  outline: 2px solid #047857;
+  outline-offset: 2px;
 }
 
 .ranking-item.clickable:hover {
@@ -744,7 +798,7 @@ onScopeDispose(() => {
 
 .rank.gold {
   background: rgb(254 243 199);
-  color: #d97706;
+  color: #b45309;
 }
 
 .rank.silver {
@@ -754,7 +808,7 @@ onScopeDispose(() => {
 
 .rank.bronze {
   background: rgb(254 243 199 / 0.5);
-  color: #d97706;
+  color: #b45309;
 }
 
 .name {
@@ -772,9 +826,13 @@ onScopeDispose(() => {
   flex-shrink: 0;
 }
 
+.insight-error {
+  color: #b42318 !important;
+}
+
 .insight-empty {
   text-align: center;
-  color: #94a3b8;
+  color: #64748b;
   font-size: 0.75rem;
   margin: 1rem 0;
 }
@@ -854,13 +912,22 @@ onScopeDispose(() => {
   align-items: center;
   justify-content: center;
   padding: 2rem;
-  color: #94a3b8;
+  color: #64748b;
   font-size: 0.875rem;
 }
 
-.spinner {
-  font-size: 2rem;
-  animation: spin 2s linear infinite;
+.spinner-ring {
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 2px solid #cbd5e1;
+  border-top-color: #047857;
+  border-radius: 999px;
+  animation: spin 0.9s linear infinite;
+  margin-bottom: 0.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner-ring { animation-duration: 3s; }
 }
 
 @keyframes spin {
@@ -869,37 +936,32 @@ onScopeDispose(() => {
 }
 
 .card-error {
-  color: #ef4444;
+  color: #b42318;
   font-size: 0.75rem;
   text-align: center;
   padding: 1rem;
   margin: 0;
 }
 
-/* 响应式 */
-@media (min-width: 640px) {
+/* 响应式：按卡片自身所在容器的宽度排版（手机 / 窄栏 / 宽屏通用），不再依赖视口宽度 */
+@container (min-width: 520px) {
   .hero-cards-grid {
     grid-template-columns: 1fr 1fr;
   }
-  
   .insights-grid {
     grid-template-columns: repeat(2, 1fr);
   }
-  
   .trend-card {
     grid-column: 1 / -1;
   }
 }
-
-@media (min-width: 768px) {
+@container (min-width: 760px) {
   .health-grid {
     grid-template-columns: repeat(3, 1fr);
   }
-  
   .insights-grid {
     grid-template-columns: repeat(3, 1fr);
   }
-  
   .trend-card {
     grid-column: auto;
   }

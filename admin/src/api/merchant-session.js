@@ -8,6 +8,17 @@ export const ADMIN_IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 const identityKey = user => user ? user.storeId + ':' + user.id : '';
 const sessionError = () => Object.assign(new Error('登录账号已变化，请重新加载账本'), { status: 401, code: 'SESSION_CHANGED' });
 
+// 长任务(导出、批次执行)最多让自动锁屏顺延的时长,超过后仍会锁屏,防止任务卡住导致永不锁屏。
+export const IDLE_HOLD_MAX_MS = 30 * 60 * 1000;
+function abortableDelay(milliseconds, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const abort = () => { clearTimeout(timer); reject(signal.reason); };
+    const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, milliseconds);
+    signal?.addEventListener('abort', abort, { once: true });
+  });
+}
+
 const memoryStorage = () => {
   const map = new Map();
   return { getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)), removeItem: k => map.delete(k) };
@@ -20,6 +31,7 @@ export class MerchantSessionClient {
     this.storage = storage; this.requestFetch = requestFetch; this.lockOptions = { locks, indexedDB };
     this.accessToken = ref(''); this.refreshToken = ref(''); this.user = ref(null); this.entitlements = ref(null);
     this.storeProfile = ref({ ...DEFAULT_STORE_PROFILE }); this.idleExpiresAt = ref(null);
+    this.idleHolds = new Set();
     this.generation = 0; this.applyingSession = false; this.refreshPromise = null; this.lockSignals = new Set();
     this.deviceId = this.getOrCreateDeviceId(); this.autoLock = true; this.isLocked = this.createLockedRef(); this.restoreSession();
     const changed = event => { if (event.key === STORAGE_KEY || event.key === null) this.restoreSession(); };
@@ -80,6 +92,22 @@ export class MerchantSessionClient {
 
   setAutoLock(enabled) {
     this.autoLock = Boolean(enabled);
+  }
+
+  // 进行中的长任务调用 holdIdle(任务名) 登记,返回释放函数;登记期间自动锁屏会顺延(最长 IDLE_HOLD_MAX_MS)。
+  // survivesLock=true 表示该任务在锁屏后不会被中止(例如服务器端已持久化的待确认操作)。
+  holdIdle(label = '后台任务', { survivesLock = false } = {}) {
+    const hold = { label, at: Date.now(), survivesLock };
+    this.idleHolds.add(hold);
+    return () => { this.idleHolds.delete(hold); };
+  }
+  activeIdleHolds(maxAge = IDLE_HOLD_MAX_MS) {
+    const now = Date.now();
+    return [...this.idleHolds].filter(hold => now - hold.at < maxAge).map(hold => hold.label);
+  }
+  // 当前若锁屏会被中止的任务名(用于锁屏前提示/锁屏后告知)。
+  lockAbortedTasks() {
+    return [...new Set([...this.idleHolds].filter(hold => !hold.survivesLock).map(hold => hold.label))];
   }
 
   restoreSession() {
@@ -216,8 +244,9 @@ export class MerchantSessionClient {
   }
 
   async logout() {
+    const generation = this.generation;
     return this.lock('auth', async () => {
-      this.restoreSession();
+      this.assertSession(generation);
       const access = this.accessToken.value, refresh = this.refreshToken.value;
       this.clearSession();
       const revoke = token => this.fetchJSON('/api/v1/auth/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token } });
@@ -233,6 +262,29 @@ export class MerchantSessionClient {
     });
   }
 
+  // Revokes every session of this account first; the local session is only
+  // cleared once the server confirmed, so a failure can simply be retried.
+  async logoutAll() {
+    const generation = this.generation;
+    return this.lock('auth', async () => {
+      this.assertSession(generation);
+      if (this.isLocked.value) throw new Error('请先解锁');
+      const access = this.accessToken.value, refresh = this.refreshToken.value;
+      if (!access && !refresh) throw new Error('当前没有登录会话');
+      const revoke = token => this.fetchJSON('/api/v1/auth/logout-all', { method: 'POST', headers: { Authorization: 'Bearer ' + token } });
+      try {
+        if (!access) throw Object.assign(new Error('需要刷新会话'), { status: 401 });
+        await revoke(access);
+      } catch (error) {
+        if (error.status !== 401 || !refresh) throw error;
+        const next = await this.fetchJSON('/api/v1/auth/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken: refresh }) });
+        await revoke(next.accessToken);
+      }
+      this.assertSession(generation);
+      this.clearSession();
+    });
+  }
   getUsers() { return this.request('/api/v1/users'); }
   keepStoreProfile(profile) {
     this.storeProfile.value = latestStoreProfile(this.storeProfile.value, profile);
@@ -255,19 +307,24 @@ export class MerchantSessionClient {
     const query = new URLSearchParams({ limit: String(limit), ...(before ? { before: String(before) } : {}) });
     return this.request('/api/v1/activity?' + query);
   }
-  async getAllActivity(onProgress = () => {}) {
+  // signal 可取消整个导出;onWait(秒) 在被限流(429)而等待重试时回调,等待结束后回调 onWait(0)。
+  async getAllActivity(onProgress = () => {}, { signal, onWait = () => {} } = {}) {
     this.restoreSession(); const generation = this.generation;
     const rows = []; let before;
     for (;;) {
+      signal?.throwIfAborted();
       let page;
       try { page = await this.getActivity({ before, limit: 500 }); }
       catch (error) {
         if (error.status !== 429) throw error;
         this.assertSession(generation);
-        await new Promise(resolve => setTimeout(resolve, 1000 * (error.retryAfter || 60)));
+        const seconds = error.retryAfter || 60;
+        onWait(seconds);
+        try { await abortableDelay(1000 * seconds, signal); } finally { onWait(0); }
         this.assertSession(generation);
         continue;
       }
+      signal?.throwIfAborted();
       this.assertSession(generation);
       if (!Array.isArray(page) || page.some(row => !/^\d+$/.test(String(row.id)) || before && BigInt(row.id) >= BigInt(before))) throw new Error('审计日志分页异常');
       rows.push(...page); onProgress(rows.length);

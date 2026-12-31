@@ -115,8 +115,8 @@ export function createDeviceAccess({ vault, now = () => Date.now(), monotonic = 
         if (!grant.active) reason = '此设备已被管理员禁用，请联系店主';
         else if (grant.authorizedUntil && current >= Date.parse(grant.authorizedUntil)) reason = '设备或门店授权已到期，请联系服务商续期';
         else if (!(connected && current < onlineUntil)) {
-          if (!grant.offlineHours) reason = '此设备不允许离线使用，请联网登录';
-          else if (current >= grant.offlineUntil) reason = '离线使用期限已到，请联网登录';
+          if (!grant.offlineHours) reason = '此设备需要联网使用，连接后将自动核验';
+          else if (current >= grant.offlineUntil) reason = '离线查看期限已到，连接后将自动核验';
         }
       } else reason = '本机尚未获得有效授权，请联网登录或导入离线授权码';
       return { ready, allowed: !reason, reason, mode: claims ? 'offline' : 'online',

@@ -96,6 +96,7 @@ export function getPerformanceConfig(capabilities) {
  */
 export function watchPerformanceChanges(callback) {
   const handlers = [];
+  let disposed = false;
 
   // 监听网络变化
   if (navigator.connection) {
@@ -110,6 +111,7 @@ export function watchPerformanceChanges(callback) {
   // 监听电池变化
   if (navigator.getBattery) {
     navigator.getBattery().then(battery => {
+      if (disposed) return; // 清理函数已在电池对象就绪前被调用，不再注册监听，避免泄漏
       const handler = () => {
         detectBatteryStatus().then(status => callback(status));
       };
@@ -123,5 +125,5 @@ export function watchPerformanceChanges(callback) {
   }
 
   // 返回清理函数
-  return () => handlers.forEach(cleanup => cleanup());
+  return () => { disposed = true; handlers.forEach(cleanup => cleanup()); };
 }

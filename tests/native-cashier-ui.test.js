@@ -40,9 +40,10 @@ afterEach(() => { ui.unmount(); delete globalThis[key]; });
 
 const shown = value => document.querySelector('#app').textContent.includes(value);
 async function until(check) {
-  for (let i = 0; i < 100; i++) {
-    if (check()) return;
-    await new Promise(resolve => setImmediate(resolve)); await ui.nextTick();
+  // 动态 import 需要磁盘 I/O，按实际耗时等待，避免并发测试时提前耗尽事件循环次数。
+  const deadline = performance.now() + 5000;
+  while (!check() && performance.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 10)); await ui.nextTick();
   }
   assert.ok(check(), document.body.textContent);
 }
@@ -64,9 +65,8 @@ test('Android back steps through a reviewed sale and its member before counting 
   await back(); assert.equal(shown('收起档案'), false); assert.equal(fixture.exits, 0);
   ui.button('财务流水').click(); await ui.nextTick();
   await back(); assert.ok(document.querySelector('[aria-label="搜索会员"]'));
-  await back(); assert.ok(shown('再按两次返回键'));
-  now += 2001; await back(); assert.ok(shown('再按两次返回键'));
-  await back(); assert.ok(shown('再按一次返回键'));
+  await back(); assert.ok(shown('再按一次返回键')); assert.equal(fixture.exits, 0);
+  now += 2001; await back(); assert.ok(shown('再按一次返回键')); assert.equal(fixture.exits, 0);
   await back(); assert.equal(fixture.exits, 1);
   assert.equal(fixture.workspace.submit.mock.callCount(), 0);
   ui.unmount(); await ui.nextTick(); assert.equal(fixture.listeners.size, 0);
@@ -86,7 +86,11 @@ test('a native foreground update waits for open sheets to close and opens its in
   assert.equal(fixture.update.download.mock.callCount(), 0);
   assert.equal(fixture.update.install.mock.callCount(), 0);
   await back(); await until(() => dialog()?.textContent.includes('发现新版本 2.0.1'));
-  ui.button('前往更新').click();
+  ui.button('前往更新').click(); await ui.nextTick();
+  // 前往更新只打开更新页，不会自动下载；用户再点下载才开始。
+  assert.equal(fixture.update.download.mock.callCount(), 0);
+  await until(() => shown('下载并安装更新'));
+  ui.button('下载并安装更新').click();
   await until(() => shown('已打开系统安装界面'));
   assert.equal(fixture.update.check.mock.callCount(), 2);
   assert.equal(fixture.update.download.mock.callCount(), 1);

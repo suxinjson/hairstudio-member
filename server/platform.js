@@ -55,16 +55,32 @@ export function createPlatformService(pool, { signer = configuredLicenseSigner()
     },
     async login(input, ip) {
       let username; try { username = normalizeUsername(input.username); } catch { throw new ApiError(401, '账号或密码错误', 'PLATFORM_AUTH_REQUIRED'); }
-      for (const value of ['platform:user:' + username, 'platform:ip:' + ip]) {
-        const row = (await pool.query("INSERT INTO login_limits(bucket,failures) VALUES($1,1) ON CONFLICT(bucket) DO UPDATE SET failures=CASE WHEN login_limits.window_start<=now()-interval '15 minutes' THEN 1 ELSE login_limits.failures+1 END, window_start=CASE WHEN login_limits.window_start<=now()-interval '15 minutes' THEN now() ELSE login_limits.window_start END RETURNING failures", [digest(value)])).rows[0];
-        if (row.failures > (value.startsWith('platform:user:') ? 20 : 80)) throw new ApiError(429, '平台登录尝试过多，请 15 分钟后重试', 'RATE_LIMITED');
+      // Every attempt is counted up front; a successful login refunds its own
+      // slot (same window only), so legitimate repeat logins never lock an
+      // operator out, matching the merchant login behaviour.
+      const reserved = [];
+      // Best effort: a failed refund must never turn a completed login into an error.
+      const refund = async () => {
+        for (const { bucket, start } of reserved.splice(0)) {
+          try { await pool.query('UPDATE login_limits SET failures=GREATEST(0,failures-1) WHERE bucket=$1 AND window_start=$2', [bucket, start]); } catch { /* the window expires on its own */ }
+        }
+      };
+      // The IP bucket goes first, so an address that is already blocked cannot
+      // keep spending the target account's quota.
+      for (const [value, maximum] of [['platform:ip:' + ip, 80], ['platform:user:' + username, 20]]) {
+        const row = (await pool.query("INSERT INTO login_limits(bucket,failures) VALUES($1,1) ON CONFLICT(bucket) DO UPDATE SET failures=CASE WHEN login_limits.window_start<=now()-interval '15 minutes' THEN 1 ELSE login_limits.failures+1 END, window_start=CASE WHEN login_limits.window_start<=now()-interval '15 minutes' THEN now() ELSE login_limits.window_start END RETURNING failures,window_start::text AS window_start", [digest(value)])).rows[0];
+        if (row.failures > maximum) { await refund(); throw new ApiError(429, '平台登录尝试过多，请 15 分钟后重试', 'RATE_LIMITED'); }
+        reserved.push({ bucket: digest(value), start: row.window_start });
       }
       const user = (await pool.query('SELECT * FROM platform_users WHERE username=$1', [username])).rows[0];
-      if (!await verifyPassword(input.password, user?.password_hash) || !user?.active) {
+      let valid;
+      try { valid = await verifyPassword(input.password, user?.password_hash); }
+      catch (error) { await refund(); throw error; }
+      if (!valid || !user?.active) {
         await audit(pool, null, 'platform_login_failed', null, { subjectHash: digest(username) });
         throw new ApiError(401, '账号或密码错误', 'PLATFORM_AUTH_REQUIRED');
       }
-      return transaction(pool, async client => {
+      const session = await transaction(pool, async client => {
         const current = (await client.query('SELECT * FROM platform_users WHERE id=$1 FOR UPDATE', [user.id])).rows[0];
         if (!current.active || current.password_hash !== user.password_hash) throw new ApiError(401, '账号或密码错误', 'PLATFORM_AUTH_REQUIRED');
         const accessToken = token(), sessionId = randomUUID(), expiresAt = new Date(Date.now() + 8 * 3600000).toISOString();
@@ -76,6 +92,8 @@ export function createPlatformService(pool, { signer = configuredLicenseSigner()
         const actor = await authenticated(client, { id: user.id, sessionId });
         return { accessToken, expiresAt, user: { ...publicOperator(current), permissions: actor.permissions } };
       });
+      await refund();
+      return session;
     },
     async authenticate(accessToken) {
       if (typeof accessToken !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(accessToken)) throw new ApiError(401, '请登录平台后台', 'PLATFORM_AUTH_REQUIRED');
@@ -99,7 +117,7 @@ export function createPlatformService(pool, { signer = configuredLicenseSigner()
     stores(identity, input = {}) { return run(identity, 'stores.read', async client => {
       const { limit, before } = page(input); if (before) id(before);
       boundedText(input.search || '', 64, '查询词');
-      const search = (input.search || '').toLowerCase().replace(/[\%_]/g, '\$&') + '%';
+      const search = (input.search || '').toLowerCase().replace(/[\\%_]/g, '\\$&') + '%';
       return (await client.query('SELECT s.id,s.name,s.status,s.version,s.created_at,l.active AS license_active,l.expires_at,l.features,l.offline_hours,l.version AS license_version FROM stores s LEFT JOIN store_licenses l ON l.store_id=s.id WHERE ($1::uuid IS NULL OR s.id<$1::uuid) AND lower(s.name) LIKE $2 ORDER BY s.id DESC LIMIT $3', [before, search, limit])).rows;
     }); },
     async createStore(identity, input) {

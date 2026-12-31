@@ -23,9 +23,11 @@ export default defineConfig({
       input: { main: 'index.html', platform: 'platform.html' },
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules/xlsx') || id.includes('xlsx')) return 'xlsx';
-          if (id.includes('node_modules/vue')) return 'vue';
-          if (id.includes('node_modules/lucide-vue-next')) return 'icons';
+          // 只匹配依赖包路径,避免把源码里名字含 xlsx/vue 的文件误并入依赖分包。
+          // xlsx 只被动态 import 引用(导出时才下载),不会进入首屏 modulepreload。
+          if (/node_modules[\\/]xlsx[\\/]/.test(id)) return 'xlsx';
+          if (/node_modules[\\/](@vue|vue)[\\/]/.test(id)) return 'vue';
+          if (/node_modules[\\/]lucide-vue-next[\\/]/.test(id)) return 'icons';
         }
       }
     }

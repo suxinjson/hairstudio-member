@@ -41,14 +41,24 @@ export function sqliteSales({ all, one, run, storeId }) {
     for (const [position, row] of sale.payments.entries()) await run('INSERT INTO payment_records VALUES(?,?,?,?,?)', [storeId, entryId, position, row.method, row.amountCents]);
     if (sale.recharge) { const row = sale.recharge; await run('INSERT INTO recharge_details VALUES(?,?,?,?,?,?,?,?)', [storeId, entryId, row.configurationVersion, row.planId, row.actualPayCents, row.giftCents, row.giftEnabled ? 1 : 0, row.giftRateBasisPoints]); }
   }
-  async function read(ids) {
-    const result = new Map(ids.map(id => [id, { items: [], payments: [], recharge: null }])); if (!ids.length) return result;
-    // A sale may have 100 lines. A 25-entry screen can exceed the Android bridge's 1,000-row cap.
-    for (let offset = 0; offset < ids.length; offset += 8) {
-    const part = ids.slice(offset, offset + 8), placeholders = part.map(() => '?').join(','), params = [storeId, ...part];
-    for (const row of await all(`SELECT * FROM consumption_items WHERE store_id=? AND entry_id IN (${placeholders}) ORDER BY entry_id,position`, params)) result.get(row.entry_id).items.push({ serviceId: row.service_id, name: row.name, quantity: Number(row.quantity), unitPriceCents: String(row.unit_price_cents), lineTotalCents: String(row.line_total_cents) });
-    for (const row of await all(`SELECT * FROM payment_records WHERE store_id=? AND entry_id IN (${placeholders}) ORDER BY entry_id,position`, params)) result.get(row.entry_id).payments.push({ method: row.method, amountCents: String(row.amount_cents) });
-    for (const row of await all(`SELECT * FROM recharge_details WHERE store_id=? AND entry_id IN (${placeholders})`, params)) result.get(row.entry_id).recharge = { configurationVersion: String(row.configuration_version), planId: row.plan_id, actualPayCents: String(row.actual_pay_cents), giftCents: String(row.gift_cents), giftEnabled: String(row.gift_enabled) === '1', giftRateBasisPoints: Number(row.gift_rate_basis_points) };
+  // List reads know the entry kind. Skip unrelated tables on Android, but
+  // still read all three tables when checking an incoming sync snapshot.
+  async function read(ids, entries) {
+    const result = new Map(ids.map(id => [id, { items: [], payments: [], recharge: null }]));
+    const idsOf = kind => entries ? entries.filter(row => row.kind === kind).map(row => row.entry_id) : ids;
+    const consumes = idsOf('consume'), recharges = idsOf('recharge');
+    // Keep below the bridge's 1,000-row cap (100 lines or 16 payments per sale).
+    for (let offset = 0; offset < consumes.length; offset += 8) {
+      const part = consumes.slice(offset, offset + 8);
+      const rows = await all(`SELECT * FROM consumption_items WHERE store_id=? AND entry_id IN (${part.map(() => '?').join(',')}) ORDER BY entry_id,position`, [storeId, ...part]);
+      for (const row of rows) result.get(row.entry_id).items.push({ serviceId: row.service_id, name: row.name, quantity: Number(row.quantity), unitPriceCents: String(row.unit_price_cents), lineTotalCents: String(row.line_total_cents) });
+    }
+    for (let offset = 0; offset < recharges.length; offset += 48) {
+      const part = recharges.slice(offset, offset + 48), placeholders = part.map(() => '?').join(','), params = [storeId, ...part];
+      const payments = await all(`SELECT * FROM payment_records WHERE store_id=? AND entry_id IN (${placeholders}) ORDER BY entry_id,position`, params);
+      for (const row of payments) result.get(row.entry_id).payments.push({ method: row.method, amountCents: String(row.amount_cents) });
+      const details = await all(`SELECT * FROM recharge_details WHERE store_id=? AND entry_id IN (${placeholders})`, params);
+      for (const row of details) result.get(row.entry_id).recharge = { configurationVersion: String(row.configuration_version), planId: row.plan_id, actualPayCents: String(row.actual_pay_cents), giftCents: String(row.gift_cents), giftEnabled: String(row.gift_enabled) === '1', giftRateBasisPoints: Number(row.gift_rate_basis_points) };
     }
     return result;
   }

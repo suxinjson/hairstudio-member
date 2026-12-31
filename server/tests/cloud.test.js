@@ -265,7 +265,7 @@ test('v2 authentication and origin checks precede handling of protected requests
     ['POST', '/api/v2/import/openings'], ['POST', '/api/v2/commands'], ['POST', '/api/v2/tasks'],
     ['POST', '/api/v2/batches'], ['GET', '/api/v2/sync/changes'], ['GET', '/api/v2/reports/business'],
     ['GET', '/api/v2/backup/archive'], ['POST', '/api/v2/backup/archive/restore'],
-    ['GET', '/api/v1/users'], ['POST', '/api/v1/users'], ['POST', '/api/v1/auth/logout'],
+    ['GET', '/api/v1/users'], ['POST', '/api/v1/users'], ['POST', '/api/v1/auth/logout'], ['POST', '/api/v1/auth/logout-all'],
     ['GET', '/api/v1/devices'], ['GET', '/api/v1/activity'], ['POST', '/api/v1/activity'],
     ['GET', '/api/v1/updates/latest'], ['GET', '/api/v1/updates/files/' + 'a'.repeat(64) + '.apk']
   ];

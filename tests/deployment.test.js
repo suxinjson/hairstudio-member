@@ -436,6 +436,11 @@ test('domain and IP deployments apply the same platform script and framing restr
     assert.ok(rules.some(line => line.includes("script-src 'self'") && line.includes("frame-ancestors 'none'")));
     assert.ok(rules.includes('header /admin/platform.html X-Frame-Options "DENY"'));
     headers.push(rules);
+    const lines = config.split(/\r?\n/).map(line => line.trim());
+    assert.ok(lines.includes('header X-Frame-Options "DENY"'), file + ' must forbid framing the main site');
+    const admin = lines.filter(line => line.startsWith('header /admin/* Content-Security-Policy '));
+    assert.equal(admin.length, 1, file + ' must restrict scripts and connections of the merchant console');
+    assert.ok(admin[0].includes("script-src 'self'") && admin[0].includes("connect-src 'self'") && admin[0].includes("frame-ancestors 'none'"));
   }
   assert.deepEqual(headers[0], headers[1]);
 });

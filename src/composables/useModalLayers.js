@@ -63,12 +63,35 @@ export function useModalLayers({ onEscape } = {}) {
     else focus(next.querySelector('[data-initial-focus]') || frame.surface);
     for (const [layer] of frames) if (!layer.isConnected) frames.delete(layer);
   }
+  // 只在“弹层增删”或“弹层之外的节点增删”时重新计算；纯文字更新、弹层内部列表刷新不触发（A-26）。
+  const touchesLayer = node => node.matches?.('.app-modal-backdrop') || Boolean(node.querySelector?.('.app-modal-backdrop'));
+  function onMutations(records) {
+    let layerChanged = false, outside = false;
+    for (const record of records) {
+      for (const list of [record.addedNodes, record.removedNodes]) {
+        for (const node of list) {
+          if (node.nodeType !== 1) continue;
+          if (touchesLayer(node)) layerChanged = true;
+          else if (!active || !active.contains(record.target)) outside = true;
+        }
+      }
+    }
+    if (layerChanged || (active && outside)) sync();
+  }
+  // 让最上层弹层自己处理关闭：派发可取消的 app-modal-escape 事件，弹层 preventDefault 即视为已关闭。
+  // 应用内确认框（ConfirmModal）靠它响应 Esc 与 Android 返回键，外壳不需要知道是哪个组件开的。
+  function dismissTop() {
+    if (!active) return false;
+    const event = new window.CustomEvent('app-modal-escape', { cancelable: true });
+    active.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
   function keys(event) {
     if (!active || event.isComposing) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopImmediatePropagation();
-      onEscape?.();
+      if (!dismissTop()) onEscape?.();
       return;
     }
     if (event.key !== 'Tab') return;
@@ -87,7 +110,7 @@ export function useModalLayers({ onEscape } = {}) {
   onMounted(() => {
     root = document.getElementById('app');
     if (!root) return;
-    observer = new window.MutationObserver(sync);
+    observer = new window.MutationObserver(onMutations);
     observer.observe(root, { childList: true, subtree: true });
     window.addEventListener('keydown', keys, true);
     document.addEventListener('focusin', containFocus, true);
@@ -104,4 +127,5 @@ export function useModalLayers({ onEscape } = {}) {
     if (overflow !== null) { document.body.style.overflow = overflow.body; document.documentElement.style.overflowY = overflow.html; }
     frames.clear();
   });
+  return { dismissTop };
 }

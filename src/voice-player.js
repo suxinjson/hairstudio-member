@@ -6,6 +6,9 @@ const amountVariables = new Set(['amount', 'balance', 'gift', 'totalCredit']);
 const SILENT_AUDIO = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQIAAAAAAA==';
 export const VOICE_PLAYBACK_START_TIMEOUT_MS = 15000;
 export const VOICE_PLAYBACK_TIMEOUT_MS = 180000;
+// 弱网下合成可能很慢：交易播报排队有上限，且超过一定时间的旧播报（余额已过时）直接丢弃。
+export const VOICE_QUEUE_LIMIT = 5;
+export const VOICE_QUEUE_STALE_MS = 60000;
 
 export class VoicePlayer {
   constructor({ api, context = () => '', canBroadcast = () => true } = {}) {
@@ -22,6 +25,19 @@ export class VoicePlayer {
     this.currentRequest = null;
     this.cachedContext = null;
     this.audioElement = null;
+    this.failureListeners = new Set();
+  }
+
+  // 订阅真实交易播报的失败（断网、合成超时、自动播放被拦截），由收银界面决定如何提示。
+  onFailure(listener) {
+    this.failureListeners.add(listener);
+    return () => this.failureListeners.delete(listener);
+  }
+
+  reportFailure(error) {
+    console.warn('语音播报失败:', error.message);
+    const detail = { code: error.code || '', message: error.message, blocked: error.code === 'VOICE_PLAYBACK_BLOCKED' };
+    for (const listener of [...this.failureListeners]) { try { listener(detail); } catch {} }
   }
 
   getAudioElement() {
@@ -69,7 +85,7 @@ export class VoicePlayer {
     });
   }
 
-  async broadcast(type, params = {}, { onError = error => console.warn('语音播报失败:', error.message) } = {}) {
+  async broadcast(type, params = {}, { onError = error => this.reportFailure(error) } = {}) {
     if (!this.canBroadcast()) return false;
     const version = this.version;
     try {
@@ -97,9 +113,19 @@ export class VoicePlayer {
     }
   }
 
-  async queueSpeak(text, { volume = 1.0, testOptions = null, onStatus = null, audioBlob = null } = {}) {
+  async queueSpeak(text, { volume = 1.0, testOptions = null, onStatus = null, audioBlob = null, preview = false } = {}) {
     return new Promise((resolve, reject) => {
+      if (!preview) {
+        // 队列已满时丢弃最旧的交易播报，保留最新的。
+        const pending = this.queue.filter(item => !item.preview);
+        while (pending.length >= VOICE_QUEUE_LIMIT) {
+          const dropped = pending.shift();
+          this.queue.splice(this.queue.indexOf(dropped), 1);
+          try { dropped.reject(cancelled()); } catch {}
+        }
+      }
       this.queue.push({
+        preview, createdAt: Date.now(),
         text,
         volume,
         testOptions,
@@ -117,11 +143,18 @@ export class VoicePlayer {
     if (this.isPlaying || this.queue.length === 0) return;
     this.isPlaying = true;
     const item = this.queue.shift();
+    if (!item.preview && Date.now() - item.createdAt > VOICE_QUEUE_STALE_MS) {
+      // 等待过久的交易播报内容已过时，直接跳过。
+      this.isPlaying = false;
+      try { item.reject(cancelled()); } catch {}
+      setTimeout(() => this.processQueue(), 0);
+      return;
+    }
     this.currentItem = item;
     const controller = new AbortController();
     this.currentRequest = controller;
     const check = () => {
-      if (item.version !== this.version || item.context !== this.context()) throw cancelled();
+      if (item.cancelled || item.version !== this.version || item.context !== this.context()) throw cancelled();
     };
 
     let objectUrl = null, blob = null;
@@ -144,7 +177,7 @@ export class VoicePlayer {
       if (err.code === 'VOICE_PLAYBACK_BLOCKED' && blob && item.onStatus) {
         err.retryPlayback = ({ onStatus = item.onStatus } = {}) => {
           try { check(); } catch (error) { return Promise.reject(error); }
-          return this.queueSpeak(item.text, { volume: item.volume, testOptions: item.testOptions, onStatus, audioBlob: blob });
+          return this.queueSpeak(item.text, { volume: item.volume, testOptions: item.testOptions, onStatus, audioBlob: blob, preview: item.preview });
         };
       }
       item.reject(err);
@@ -228,6 +261,21 @@ export class VoicePlayer {
       };
       try { Promise.resolve(audio.play()).catch(playFailed); } catch (err) { playFailed(err); }
     });
+  }
+
+  // 只停止设置页的试听，不取消正在排队的交易播报。
+  stopPreview() {
+    for (let index = this.queue.length - 1; index >= 0; index--) {
+      if (!this.queue[index].preview) continue;
+      const [item] = this.queue.splice(index, 1);
+      try { item.reject(cancelled()); } catch {}
+    }
+    const item = this.currentItem;
+    if (!item?.preview) return;
+    item.cancelled = true;
+    this.currentRequest?.abort();
+    item.reject(cancelled());
+    if (typeof this.stopCurrent === 'function') { try { this.stopCurrent(); } catch {} this.stopCurrent = null; }
   }
 
   stop() {

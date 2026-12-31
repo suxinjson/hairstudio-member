@@ -423,6 +423,7 @@ export function createNativeWorkspace(session, { openDriver = openAndroidSqlite,
       dismiss: id => online.financial.dismiss(id),
       closeReview: () => { state.financialReview = null; },
       ...Object.fromEntries(['query', 'retry', 'review', 'confirm', 'cancel', 'link'].map(action => [action, (id, detail) => exact(async () => {
+        if (auth.binding.mode === 'cloud' && !auth.online) throw fail('请联网后按原号核对，避免重复办理', 'ONLINE_REQUIRED');
         const value = await online.financial[action](id, detail);
         if (value?.entryId || value?.status && value.status !== 'awaiting_confirmation') state.financialReview = null;
         if (value?.entryId && auth.online) await sync();

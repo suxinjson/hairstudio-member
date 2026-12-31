@@ -31,14 +31,30 @@ export function createRequestGuard({ enabled = true, maxEntries = 10000, maxActi
     }
     if (++row.count > maximum) throw new ApiError(429, '请求过于频繁，请稍后重试', 'RATE_LIMITED');
   }
+  // Attach a per-store limit to an already admitted request without
+  // reserving another global slot. A refused scope leaves the outer slot intact.
+  function enterScope(route, limit) {
+    if (enabled && (running.get(route) || 0) >= limit) throw new ApiError(503, '此接口正在处理其他请求，请稍后重试', 'SERVER_BUSY');
+    running.set(route, (running.get(route) || 0) + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const left = running.get(route) - 1;
+      if (left) running.set(route, left); else running.delete(route);
+    };
+  }
   return {
-    take,
+    take, enterScope,
     enter(route = null, limit = maxActive) {
       if (enabled && active >= maxActive) throw new ApiError(503, '服务繁忙，请稍后重试', 'SERVER_BUSY');
-      if (enabled && route && (running.get(route) || 0) >= limit) throw new ApiError(503, '此接口正在处理其他请求，请稍后重试', 'SERVER_BUSY');
-      if (route) running.set(route, (running.get(route) || 0) + 1);
+      const releaseScope = route ? enterScope(route, limit) : null;
       active++; let released = false;
-      return () => { if (!released) { released = true; active--; if (route) running.set(route, running.get(route) - 1); } };
+      return () => {
+        if (released) return;
+        released = true; active--;
+        releaseScope?.();
+      };
     }
   };
 }

@@ -3,7 +3,7 @@ import { parseCents, applyFinancialCommand, createRecharge, createConsumption, c
 import { ENTITY_ID, COMMAND_ID, memberInput, normalizeOpeningInput, validateFinancialCommand, versionOf, invalid, text, phoneIdentity, batchNames } from './relational-contract.js';
 import { normalizeMemberName } from './member-identity.js';
 import { allowsFeature, operationFeature } from './license-policy.js';
-import { configurationInput, prepareSale, saleSnapshot } from './relational-sales.js';
+import { configurationInput, consumptionSummary, prepareSale, saleSnapshot } from './relational-sales.js';
 import { SQLITE_SALES_SCHEMA, sqliteSales } from './relational-sqlite-sales.js';
 import { BACKUP_TABLES, validateBackupTables, validateSqliteBackup } from './relational-sqlite-backup.js';
 import { sqliteReports } from './relational-sqlite-reports.js';
@@ -674,7 +674,7 @@ export function createRelationalSqlite({ driver, storeId, mode, ledgerEpoch, aut
           await audit(user, 'member_reactivated', member.id, at);
         }
         const payMethod = command.type === 'recharge' ? (command.payments ? (sale.payments.length === 1 ? sale.payments[0].method : '组合支付') : (command.payMethod ?? '').trim()) : '';
-        const itemsSummary = command.type === 'consume' ? (command.itemsSummary ?? '消费').trim() : '';
+        const itemsSummary = command.type === 'consume' ? consumptionSummary(command) : '';
         const remark = (command.type === 'reverse' ? command.reason ?? '店主手工撤销' : command.remark ?? '').trim();
         await run('INSERT INTO ledger_entries(store_id,entry_id,member_id,kind,account_version,delta_cents,balance_before_cents,balance_after_cents,actual_pay_cents,gift_cents,pay_method,items_summary,remark,actor_id,device_id,occurred_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [storeId, command.id, command.memberId, kind, nextVersion, financial.deltaCents, financial.balanceBeforeCents, financial.balanceAfterCents, actualPay, gift, payMethod, itemsSummary, remark, user.id, user.deviceId, at]);
         await sales.write(command.id, sale);
@@ -753,11 +753,12 @@ export function createRelationalSqlite({ driver, storeId, mode, ledgerEpoch, aut
           ' LEFT JOIN ledger_reversals o ON o.store_id=e.store_id AND o.reversal_entry_id=e.entry_id' +
           ' LEFT JOIN entry_confirmations c ON c.store_id=e.store_id AND c.entry_id=e.entry_id WHERE e.store_id=?' +
           (memberId ? ' AND e.member_id=?' : '') + (kind ? ' AND e.kind=?' : '') +
-          (search ? ' AND (instr(lower(p.name),lower(?))>0 OR instr(p.phone,?)>0 OR instr(lower(e.items_summary),lower(?))>0 OR instr(e.entry_id,?)>0)' : '') +
+          (search ? ' AND (instr(lower(p.name),lower(?))>0 OR instr(p.phone,?)>0 OR instr(lower(e.items_summary),lower(?))>0 OR instr(e.entry_id,?)>0' +
+            " OR (e.kind='consume' AND (instr(lower(e.remark),lower(?))>0 OR EXISTS (SELECT 1 FROM consumption_items ci WHERE ci.store_id=e.store_id AND ci.entry_id=e.entry_id AND instr(lower(ci.name),lower(?))>0))))" : '') +
           (from ? ' AND ' + at + '>=? AND ' + at + '<?' : '') + (after ? ' AND (e.occurred_at,e.entry_id)<(?,?)' : '') +
           ' ORDER BY e.occurred_at DESC,e.entry_id DESC LIMIT ?', [storeId, ...(memberId ? [memberId] : []), ...(kind ? [kind] : []),
-            ...(search ? [search, search, search, search] : []), ...(from ? [from, to] : []), ...(after ? [after.at, after.id] : []), limit + 1]);
-        const page = rows.slice(0, limit), details = await sales.read(page.map(row => row.entry_id));
+            ...(search ? [search, search, search, search, search, search] : []), ...(from ? [from, to] : []), ...(after ? [after.at, after.id] : []), limit + 1]);
+        const page = rows.slice(0, limit), details = await sales.read(page.map(row => row.entry_id), page);
         return { items: page.map(row => ({ id: row.entry_id, memberId: row.member_id, memberName: row.member_name, type: row.kind, accountVersion: String(row.account_version),
           deltaCents: String(row.delta_cents), balanceBeforeCents: String(row.balance_before_cents), balanceAfterCents: String(row.balance_after_cents), actualPayCents: String(row.actual_pay_cents), giftCents: String(row.gift_cents),
           payMethod: row.pay_method, itemsSummary: row.items_summary, remark: row.remark, occurredAt: row.occurred_at, confirmedAt: row.confirmed_at,

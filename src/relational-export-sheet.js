@@ -1,4 +1,4 @@
-import { displayCents } from './relational-presentation.js';
+import { consumptionLineName, displayCents } from './relational-presentation.js';
 
 export const LEDGER_EXPORT = Object.freeze({ days: 366, rows: 25000, bytes: 8 * 1024 * 1024, slots: 8, minutes: 15, timeoutMs: 90000 });
 export const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -9,7 +9,7 @@ const kind = { recharge: '充值', consume: '消费', reversal: '冲正', adjust
 export function ledgerSheetRow(row) {
   return [row.id, row.memberId, row.memberName, row.occurredAt, kind[row.type], displayCents(row.deltaCents), displayCents(row.balanceBeforeCents),
     displayCents(row.balanceAfterCents), displayCents(row.actualPayCents), displayCents(row.giftCents),
-    row.items?.map(item => item.name + ' × ' + item.quantity + ' ¥' + displayCents(item.lineTotalCents)).join('；') || row.itemsSummary,
+    row.items?.map(item => consumptionLineName(item, row) + ' × ' + item.quantity + ' ¥' + displayCents(item.lineTotalCents)).join('；') || row.itemsSummary,
     row.payments?.map(pay => pay.method + ' ¥' + displayCents(pay.amountCents)).join('；') || row.payMethod,
     row.originalEntryId, row.reversalEntryId, row.remark].map(value => value == null ? '' : String(value));
 }

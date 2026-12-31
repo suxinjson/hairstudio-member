@@ -3,9 +3,15 @@
     <h3>表格导出</h3>
     <p>表格用于日常核对；完整恢复请使用业务备份。</p>
     <div v-if="feature('members')" class="book-actions">
-      <button type="button" :disabled="busy" @click="downloadMembers">导出会员档案 XLSX（最多 {{ EXPORT_ROWS.toLocaleString() }} 行）</button>
-      <template v-if="busy"><p role="status">已读取 {{ count }} 行，正在核对…</p><button type="button" @click="controller?.abort()">取消导出</button></template>
+      <label>导出范围
+        <select v-model="memberScope" :disabled="busy">
+          <option v-for="(item, key) in EXPORT_SCOPES" :key="key" :value="key">{{ item.label }}</option>
+        </select>
+      </label>
+      <button type="button" :disabled="busy" @click="downloadMembers">导出会员档案 XLSX（单次最多 {{ EXPORT_ROWS.toLocaleString() }} 行）</button>
+      <template v-if="busy"><p role="status">已读取 {{ count.toLocaleString() }} 行（单次上限 {{ EXPORT_ROWS.toLocaleString() }} 行），读取完成后会核对账本是否变动…</p><button type="button" @click="controller?.abort()">取消导出</button></template>
     </div>
+    <p v-if="feature('members')" class="book-muted">会员超过 {{ EXPORT_ROWS.toLocaleString() }} 位时，请先选择更小的导出范围（如仅在册、仅已归档、有余额）分次导出；需要完整数据请使用“备份与恢复”。</p>
     <p v-if="message" :role="failed ? 'alert' : 'status'">{{ message }}</p>
     <template v-if="feature('cashier')">
       <h4>财务流水 XLSX</h4>
@@ -30,25 +36,29 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { businessDays, todayBusiness } from '../../../src/relational-presentation.js';
 import { LEDGER_EXPORT } from '../../../src/relational-export-sheet.js';
-import { collectMemberExport, EXPORT_ROWS, relationalExportBook } from '../utils/relational-export.js';
+import { collectMemberExport, EXPORT_ROWS, EXPORT_SCOPES, relationalExportBook } from '../utils/relational-export.js';
+import { adminApi } from '../api/session.js';
 
 const props = defineProps({ workspace: Object, feature: Function, jobs: Object });
 const first = ref(todayBusiness()), last = ref(first.value), busy = ref(false), count = ref(0), message = ref(''), failed = ref(false);
+const memberScope = ref('all');
 const controller = shallowRef(null);
 function cancel() { controller.value?.abort(); }
 onBeforeUnmount(cancel);
 async function downloadMembers() {
   if (busy.value) return;
   busy.value = true; count.value = 0; message.value = ''; failed.value = false; controller.value = new AbortController();
-  const signal = controller.value.signal;
+  const signal = controller.value.signal, scopeLabel = EXPORT_SCOPES[memberScope.value].label;
+  // 导出期间不让 15 分钟自动锁屏中止读取;锁屏在任务结束后恢复计时。
+  const release = adminApi.holdIdle('会员档案导出');
   try {
-    const XLSX = await import('xlsx'), data = await collectMemberExport(props.workspace, { signal,
+    const XLSX = await import('xlsx'), data = await collectMemberExport(props.workspace, { signal, scope: memberScope.value,
       progress: value => { count.value = value; } });
     if (signal.aborted) return;
-    XLSX.writeFile(relationalExportBook(XLSX, data), data.name + '_' + todayBusiness() + '.xlsx');
-    message.value = '已生成 ' + (data.rows.length - 1) + ' 行表格。';
+    XLSX.writeFile(relationalExportBook(XLSX, data), data.name + '_' + scopeLabel.replace(/[()（）]/g, '') + '_' + todayBusiness() + '.xlsx');
+    message.value = '已生成 ' + (data.rows.length - 1) + ' 行表格（' + scopeLabel + '）。';
   } catch (error) { failed.value = !signal.aborted; message.value = signal.aborted ? '已取消导出。' : error.message; }
-  finally { controller.value = null; busy.value = false; }
+  finally { release(); controller.value = null; busy.value = false; }
 }
 
 const job = ref(null), pending = ref(null), jobError = ref(''), jobBusy = ref(false);

@@ -1,0 +1,173 @@
+/* ==========================================================================
+   桌面端工作台外壳（仅收银端 .app-shell 使用）
+   ≥1024px：左侧固定侧边导航 + 右侧内容区（约 1200px）；<1024px 完全沿用手机布局。
+   必须在 style.css / relational-workspace.css / mobile-workspace.css 之后加载。
+   详见 docs/review/DESKTOP_CONVENTIONS.md
+   ========================================================================== */
+
+:root {
+  --desktop-sidebar-w: 232px;
+  --desktop-content-max: 1200px;
+}
+
+/* 侧边栏品牌区与快捷键提示只在桌面显示（元素带 .desktop-only，这里只补样式） */
+.app-shell .app-header { box-shadow: 0 1px 5px #1d46390a; border-color: #dfe8e4; }
+.app-shell .header-search-row > button, .app-shell .register-member, .app-nav-brand-icon { background: #087762; box-shadow: none; }
+.app-shell .register-member { gap: 7px; border-radius: 11px; }
+.app-shell .header-search-row > button:hover, .app-shell .register-member:hover:not(:disabled) { background: #066652; }
+.app-shell .header-search-row > button { font-size: 14px; padding-inline: 17px; }
+.app-shell .register-member:disabled { opacity: .55; }
+.app-shell .settings-menu-item .settings-entry-icon { color: #0c735e; background: #e6f5ef; }
+.app-shell .settings-category:nth-child(2) .settings-entry-icon { color: #386089; background: #ecf3fc; }
+.app-shell .settings-category:nth-child(3) .settings-entry-icon { color: #775021; background: #fff3df; }
+.app-shell .settings-category:nth-child(4) .settings-entry-icon { color: #555878; background: #f0effc; }
+.settings-entry-copy small { font-size: 12px; line-height: 1.5; color: #586c69; }
+.app-shell .settings-menu-item .settings-entry-copy strong { font-size: 15px; }
+.app-shell .settings-menu-item { padding-block: 13px; }
+.app-shell .settings-menu { border-radius: 15px; box-shadow: 0 2px 8px #19332f05; }
+@media (max-width: 1023.98px) {
+  .app-shell .app-nav { background: white; }
+  .app-shell .cashier-content:has(.customers-page:not([style*="display: none"])) { padding-top: 5px; }
+  .app-shell .customers-page { gap: 6px; }
+  .app-shell .header-search-input::placeholder { font-size: 14px; color: #617572; }
+  .app-shell .customer-row.customer-row-large-balance .customer-row-actions { flex-wrap: wrap; }
+  .app-shell .customer-row.customer-row-large-balance .customer-balance { white-space: normal; }
+}
+@media (max-width: 360px) {
+  .app-shell .brand-icon { display: none; }
+  .app-shell .header-search-row > button { padding-inline: 12px; }
+}
+.app-nav-brand { display: flex; align-items: center; gap: 10px; padding: 18px 20px 14px; }
+.app-nav-brand-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 10px; color: #fff; background: linear-gradient(135deg, #059669, #0d9488); }
+.app-nav-brand-name { font-size: 17px; font-weight: 800; color: #123c32; line-height: 1.3; }
+.app-nav-foot { margin-top: auto; padding: 14px 20px 18px; font-size: 12px; line-height: 1.7; color: #5f6f69; border-top: 1px solid var(--app-border, #e2e8f0); }
+.app-nav-foot kbd { display: inline-block; min-width: 20px; padding: 0 5px; text-align: center; font: 600 11px/18px ui-monospace, Consolas, monospace; color: #334155; background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 5px; }
+
+/* 键盘弹起时（原生 WebView 被缩小）隐藏底部导航，把高度还给列表（手机） */
+@media (max-width: 1023.98px) {
+  html.keyboard-open .app-shell .app-nav { display: none; }
+  html.keyboard-open .app-shell.has-app-navigation .cashier-content { padding-bottom: 12px; }
+}
+
+/* 写入期间导航被禁用时的轻提示：延迟 0.6s 才出现，短操作不闪烁 */
+.busy-pill {
+  position: fixed; left: 50%; top: calc(var(--safe-top, 0px) + 10px); z-index: 90; transform: translateX(-50%);
+  padding: 8px 16px; border-radius: 999px; background: #123c32; color: #fff; font-size: 14px; font-weight: 600;
+  box-shadow: 0 6px 20px rgb(12 28 32 / 24%); pointer-events: none; opacity: 0;
+  animation: busyPillIn 0.15s ease-out 0.6s forwards;
+}
+@keyframes busyPillIn { to { opacity: 1; } }
+
+/* 全局提示（toast）：常驻 aria-live 区域，提示自动消失 */
+.app-toast-region {
+  position: fixed; left: 0; right: 0; z-index: 130; display: flex; justify-content: center; pointer-events: none;
+  bottom: calc(var(--app-nav-height, 64px) + var(--safe-bottom, 0px) + 16px);
+}
+.app-toast-region .app-toast {
+  pointer-events: auto; border-radius: 12px; background: #1f2d28; color: #fff; font-size: 15px; font-weight: 600;
+  box-shadow: 0 10px 28px rgb(12 28 32 / 28%); animation: dialogPop 0.16s ease-out both;
+}
+
+/* 设置页：手机下钻（列表与详情二选一），桌面左右分栏 */
+@media (max-width: 1023.98px) {
+  .settings-nav-collapsed { display: none; }
+}
+
+@media (min-width: 1024px) {
+  #app { max-width: none; }
+  .app-toast-region { bottom: 28px; }
+
+  /* 侧边栏占位：头部与内容整体右移 */
+  .app-shell.has-app-navigation { padding-left: var(--desktop-sidebar-w); }
+
+  /* ---- 侧边导航（沿用 RelationalWorkbench 里的同一个 <nav class="app-nav">） ---- */
+  .app-shell .app-nav {
+    top: 0; bottom: 0; left: 0; right: auto; width: var(--desktop-sidebar-w); max-width: none; margin: 0;
+    display: flex; flex-direction: column; padding: 0; overflow-y: auto;
+    border: none; background: linear-gradient(175deg,#0d433d,#0b3532);
+    box-shadow: 2px 0 14px rgb(34 52 57 / 5%); backdrop-filter: none; -webkit-backdrop-filter: none;
+  }
+  .app-shell .app-nav-brand { padding: 24px 22px 28px; }
+  .app-shell .app-nav-brand-icon { background: #ffffff14; color: #b1efdc; border: 1px solid #ffffff30; }
+  .app-shell .app-nav-brand-name { color: #fff; font-size: 19px; letter-spacing: .04em; }
+  .app-shell .app-nav-foot { border-color: #ffffff1a; color: #c1dbd4; }
+  .app-shell .app-nav-foot kbd { color: #daf9f1; background: #ffffff10; border-color: #ffffff30; }
+  .app-shell .app-nav > .grid {
+    display: flex; flex-direction: column; gap: 4px; height: auto; min-height: 0; max-width: none; margin: 0; padding: 6px 12px;
+  }
+  .app-shell .app-nav .app-nav-item {
+    color: #d6e9e5; flex-direction: row; justify-content: flex-start; gap: 12px; width: 100%; min-height: 48px; padding: 0 14px;
+    border-radius: 10px; font-size: 15px; text-align: left; transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .app-shell .app-nav .app-nav-item svg { padding: 0; border-radius: 0; box-sizing: border-box; transition: none; }
+  .app-shell .app-nav .app-nav-item.nav-active { background: #d9f5e9; color: #074d41; }
+  .app-shell .app-nav .app-nav-item.nav-active svg { background: transparent; transform: none; box-shadow: none; }
+  .app-shell .app-nav .app-nav-item.nav-active::before {
+    display: none;
+  }
+  .app-shell .app-nav .app-nav-item:hover:not(.nav-active):not(:disabled) { background: #ffffff12; color: #fff; }
+  .app-shell .app-nav .app-nav-item:active { background: #d8f1e7; color: #084e41; }
+  .app-shell .app-nav .app-nav-item:focus-visible { outline-color: #86f1d2; }
+  .app-shell .member-tools > button, .app-shell .member-help summary { min-height: 38px; padding-block: 0; }
+  .app-shell .member-table th button { min-height: 36px; }
+
+  /* ---- 头部：品牌 | 搜索 | 提醒与登记 排成一行，搜索框适度加宽 ---- */
+  .app-shell .app-header .header-inner {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; max-width: var(--desktop-content-max); padding: 14px 32px;
+  }
+  .app-shell .app-header .header-row { display: contents; }
+  .app-shell .app-header .header-brand { order: 1; flex: 0 1 auto; min-width: 180px; max-width: 320px; }
+  .app-shell .app-header .brand-icon { display: none; }
+  .app-shell .app-header .header-search-area { order: 2; flex: 1 1 360px; min-width: 300px; max-width: 680px; margin-top: 0; }
+  .app-shell .app-header .header-actions { order: 3; margin-left: auto; }
+  .app-shell .app-header #header-create-member-hint { order: 4; flex-basis: 100%; margin-top: 0; }
+
+  /* ---- 内容区：约 1200px，不再 672 / 880 ---- */
+  .app-shell .cashier-content,
+  .app-shell.has-app-navigation .cashier-content {
+    max-width: var(--desktop-content-max); padding: 24px 32px calc(28px + var(--safe-bottom)); margin-inline: auto;
+  }
+  .app-shell .customer-list { max-width: 100%; }
+  .app-shell .ledger-tabs { max-width: 560px; }
+
+  /* 登录 / 锁屏 / 授权面板：桌面上不拉满 1200px */
+  .app-shell .auth-panel { max-width: 460px; width: 100%; margin: 6vh auto 0; }
+
+  /* ---- 设置页：左侧分类 + 右侧详情 ---- */
+  .settings-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 24px; align-items: start; }
+  .settings-layout > .settings-nav { position: sticky; top: 104px; max-height: calc(100dvh - 128px); overflow-y: auto; }
+  .settings-layout > .settings-nav .settings-chevron { display: none; }
+  .settings-layout > .settings-nav .settings-category + .settings-category { margin-top: 18px; }
+  .settings-layout .settings-menu-item { min-height: 52px; padding: 8px 14px; }
+  .settings-layout .settings-menu-item-active { background: #e3f3ed; box-shadow: inset 3px 0 0 #167c68; }
+  .settings-layout .settings-menu-item-active .settings-entry-copy strong { color: #0b5e4a; }
+  .settings-layout .settings-menu-item:hover:not(.settings-menu-item-active) { background: #f4f8f6; }
+  .settings-layout .settings-detail { min-width: 0; }
+  .settings-layout .settings-page-heading { background: transparent; border: 0; box-shadow: none; padding: 0 2px; justify-content: flex-start; }
+  .settings-layout .settings-page-heading h2 { text-align: left; font-size: 20px; }
+  /* 右侧详情要铺满 1fr：各设置子页根节点曾带手机用的 max-w-2xl / max-w-4xl，桌面上会让内容偏窄。
+     只覆盖详情区的子级与孙级（孙级即被 v-show 包裹的子页组件根节点），不碰更深层的卡片。 */
+  .settings-layout .settings-detail > *,
+  .settings-layout .settings-detail > * > * { max-width: none; }
+}
+
+/* 桌面且窗口较窄时（1024~1279）侧栏略收窄，给内容更多空间 */
+@media (min-width: 1024px) and (max-width: 1279.98px) {
+  :root { --desktop-sidebar-w: 200px; }
+  .app-shell .cashier-content,
+  .app-shell.has-app-navigation .cashier-content { padding-inline: 24px; }
+  .app-shell .app-header .header-inner { padding-inline: 24px; }
+  .settings-layout { grid-template-columns: 240px minmax(0, 1fr); gap: 16px; }
+}
+
+/* 桌面鼠标环境：文字可选、可复制（按钮与导航仍不可选，避免双击误选） */
+@media (hover: hover) and (pointer: fine) {
+  .app-shell,
+  .app-shell :not(input):not(textarea):not(select):not([contenteditable="true"]) {
+    user-select: text; -webkit-user-select: text; -webkit-touch-callout: default;
+  }
+  .app-shell.app-shell button, .app-shell.app-shell button *, .app-shell.app-shell summary, .app-shell.app-shell .app-nav,
+  .app-shell.app-shell .app-nav *, .app-shell.app-shell .keypad-key, .app-shell.app-shell .keypad-key * {
+    user-select: none; -webkit-user-select: none;
+  }
+}

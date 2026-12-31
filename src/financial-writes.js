@@ -160,7 +160,7 @@ export function createFinancialWrites({ remote, storage, lock, getScope, id = ()
       return lock(key, async () => {
         scopeOf(scope);
         if (list().some(row => !row.generationChanged && row.command.memberId === command.memberId && !terminal.has(row.response?.status))) {
-          throw fail('这位会员还有一笔原单待核对，请到铃铛查询、继续或取消原单，避免再次记账', 'MEMBER_FINANCIAL_PENDING');
+          throw fail('这位会员还有一笔原单待核对，请到提醒中心查询、继续或取消原单，避免再次记账', 'MEMBER_FINANCIAL_PENDING');
         }
         save(key, captured);
         try {

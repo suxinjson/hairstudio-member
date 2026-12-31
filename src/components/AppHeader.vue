@@ -11,7 +11,7 @@
               {{ storeName || '会员管家' }}
             </h1>
             <p class="header-meta m-0 text-xs text-slate-500 font-medium flex items-center gap-1.5 mt-0.5 truncate">
-              <span class="w-2 h-2 rounded-full shrink-0" :class="cloudOnline ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'"></span>
+              <span class="w-2 h-2 rounded-full shrink-0" :class="cloudOnline ? 'bg-emerald-500' : 'bg-amber-400'"></span>
               <span class="truncate">{{ connectionLabel || (cloudOnline ? '云端已连接' : '本机离线') }}</span>
             </p>
           </div>
@@ -24,6 +24,7 @@
             class="notice-entry relative w-11 h-11 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center border border-slate-200/90 btn-press shrink-0"
             :class="{ 'has-notices': notices.length }"
             :aria-label="notices.length ? `提醒中心，${notices.length} 条待看提醒` : '提醒中心，暂无待看提醒'"
+            :title="notices.length ? `提醒中心（${notices.length} 条待看）` : '提醒中心'"
             :aria-current="activeTab === 'notices' ? 'page' : undefined"
             @click="emit('open-notices')"
           >
@@ -41,8 +42,8 @@
             class="register-member h-11 px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:from-emerald-700 text-white text-xs font-black rounded-xl shadow-xs flex items-center gap-1 btn-press transition-all shrink-0"
             aria-label="新增会员"
           >
-            <span class="text-sm font-black leading-none">+</span>
-            <span>登记会员</span>
+            <UserRoundPlus :size="17" aria-hidden="true" />
+            <span>新增会员</span>
           </button>
         </div>
       </div>
@@ -58,7 +59,7 @@
               v-model="searchModel"
               type="text"
               enterkeyhint="search"
-              :placeholder="placeholder || (['ledgers', 'ledger'].includes(activeTab) ? '搜索交易明细（会员、手机、项目）' : '姓名、电话或备注')"
+              :placeholder="placeholder || (['ledgers', 'ledger'].includes(activeTab) ? '搜索交易明细（会员、手机、项目）' : '姓名、电话尾号或备注')"
               maxlength="128"
               class="header-search-input text-sm text-slate-900 placeholder:text-slate-400 font-medium outline-none"
               :aria-label="['ledgers', 'ledger'].includes(activeTab) ? '搜索交易明细' : '搜索会员'"
@@ -70,8 +71,9 @@
               @click="emit('clear-search')"
               class="header-search-clear text-slate-400 hover:text-slate-600 text-xs flex items-center justify-center rounded-full"
               aria-label="清空搜索"
+              title="清空搜索"
             >
-              ✕
+              <span aria-hidden="true">✕</span>
             </button>
             <CustomerFilter
               v-if="showMemberFilter && ['customers', 'members'].includes(activeTab)"
@@ -97,7 +99,7 @@
 
 <script setup>
 import { computed, watch } from 'vue';
-import { Bell, Search, CreditCard } from 'lucide-vue-next';
+import { Bell, Search, CreditCard, UserRoundPlus } from 'lucide-vue-next';
 import CustomerFilter from './CustomerFilter.vue';
 
 const props = defineProps({

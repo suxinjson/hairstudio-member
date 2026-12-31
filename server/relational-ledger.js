@@ -4,7 +4,7 @@ import { canonicalJSON } from '../src/canonical-json.js';
 import { applyFinancialCommand, createConsumption, createRecharge, createReversal, parseCents } from '../src/ledger-domain.js';
 import { memberInput, normalizeOpeningInput, validateFinancialCommand as validateCommand, versionOf, text, phoneIdentity, batchNames } from '../src/relational-contract.js';
 import { requireFeature, requireOperation } from './entitlements.js';
-import { prepareSale } from '../src/relational-sales.js';
+import { consumptionSummary, prepareSale } from '../src/relational-sales.js';
 import { createConfigurationService, readConfiguration, readSales, writeSale } from './relational-sales.js';
 import { createReportService, reportPeriod } from './relational-reports.js';
 import { taskRequest } from '../src/relational-tasks.js';
@@ -198,7 +198,7 @@ export function createRelationalLedger({ withAuthorized, audit }) {
       financial = createRecharge(command); kind = 'recharge'; actualPay = financial.actualPayCents; gift = financial.giftCents;
       payMethod = command.payments ? (sale.payments.length === 1 ? sale.payments[0].method : '组合支付') : text(command.payMethod ?? '', 64, '付款方式'); remark = text(command.remark ?? '', 4096, '备注');
     } else if (command.type === 'consume') {
-      financial = createConsumption(command); kind = 'consume'; itemsSummary = text(command.itemsSummary ?? '消费', 512, '消费项目');
+      financial = createConsumption(command); kind = 'consume'; itemsSummary = consumptionSummary(command);
       remark = text(command.remark ?? '', 4096, '备注');
     } else {
       const { rows: [source] } = await client.query(`SELECT kind,delta_cents FROM ledger_entries
@@ -621,7 +621,9 @@ export function createRelationalLedger({ withAuthorized, audit }) {
           WHERE e.store_id=$1 AND ($2='' OR e.member_id=$2)
           AND ($3::timestamptz IS NULL OR (e.occurred_at,e.entry_id)<($3::timestamptz,$4::text))
           AND ($6='' OR e.kind=$6)
-          AND ($7='' OR strpos(lower(p.name),lower($7))>0 OR strpos(p.phone,$7)>0 OR strpos(lower(e.items_summary),lower($7))>0 OR strpos(e.entry_id,$7)>0)
+          AND ($7='' OR strpos(lower(p.name),lower($7))>0 OR strpos(p.phone,$7)>0 OR strpos(lower(e.items_summary),lower($7))>0 OR strpos(e.entry_id,$7)>0
+            OR (e.kind='consume' AND (strpos(lower(e.remark),lower($7))>0 OR EXISTS (
+              SELECT 1 FROM consumption_items ci WHERE ci.store_id=e.store_id AND ci.entry_id=e.entry_id AND strpos(lower(ci.name),lower($7))>0))))
           AND ($8::timestamptz IS NULL OR e.occurred_at>=$8) AND ($9::timestamptz IS NULL OR e.occurred_at<$9)
           ORDER BY e.occurred_at DESC,e.entry_id DESC LIMIT $5`,
         [user.store_id, memberId, cursor?.at || null, cursor?.id || null, limit + 1, kind, search, from ?? null, to ?? null]);

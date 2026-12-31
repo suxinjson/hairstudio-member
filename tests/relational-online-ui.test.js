@@ -140,7 +140,8 @@ test('cashier uses authenticated v2 pages and recovers from a failed handshake w
   await waitFor(() => has('隔离数据库不可用'));
   assert.equal(has(storeA.name), false);
   assert.equal(has('旧账本敏感数据'), false);
-  assert.equal(has('新增会员'), false);
+  // 账本没读到时，头部的新增会员按钮必须是禁用的。可见文字与无障碍名称现在一致，不能再靠文字是否出现来判断。
+  assert.equal(ui.button('新增会员').disabled, true);
   requestHandler = direct;
   ui.button('重试连接').click();
   await waitFor(() => has(storeA.name));
@@ -174,6 +175,22 @@ for (const loseResponse of [false, true]) {
   });
 }
 
+test('logging out of all devices revokes the account on the server and clears the browser login', async () => {
+  await api.login(storeA.username, password);
+  const staleAccess = api.accessToken.value, staleRefresh = api.refreshToken.value;
+  await ui.mount(Cashier); await waitFor(() => has(storeA.name));
+  ui.button('账号与设置').click(); await ui.nextTick();
+  ui.button('账号与连接').click(); await ui.nextTick();
+  ui.button('退出所有设备').click(); await waitFor(() => document.querySelector('#confirm-modal-message'));
+  assert.match(document.querySelector('#confirm-modal-message').textContent, /云端会话.*联网核验或离线授权到期/);
+  document.querySelector('.confirm-modal-submit').click();
+  await waitFor(() => has('登录门店账号')); await drainRequests();
+  assert.equal(api.user.value, null); assert.equal(api.accessToken.value, '');
+  assert.equal(localStorage.getItem(sessionKey), null);
+  assert.equal((await fetch(origin + '/api/v1/store/profile', { headers: { Authorization: 'Bearer ' + staleAccess } })).status, 401);
+  const refresh = await fetch(origin + '/api/v1/auth/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken: staleRefresh }) });
+  assert.equal(refresh.status, 401); await refresh.text();
+});
 test('a posted recharge with a lost response keeps the original number across reload and recovers it without another write', async () => {
   await api.login(storeA.username, password);
   await ui.mount(Cashier); await waitFor(() => has(storeA.name));
@@ -305,7 +322,7 @@ test('blank-phone registration preserves input and makes the operator review ren
   assert.equal(document.querySelector('form input[type=checkbox]').checked, false);
   document.querySelector('form input[type=checkbox]').click(); await ui.nextTick();
   ui.button('仍然保存').click(); await waitFor(() => has('会员档案已保存'));
-  await ui.input('input[placeholder="姓名、电话或备注"]', '新档案区分备注');
+  await ui.input('input[aria-label="搜索会员"]', '新档案区分备注');
   ui.button('查询').click(); await waitFor(() => document.querySelectorAll('.customer-row').length === 1 && has('新档案区分备注'));
   const rows = (await service.relational.listMembers(storeA.actor)).items;
   assert.equal(rows.length, 2);
@@ -351,7 +368,8 @@ test('merchant reopens a captured CSV batch after the first group response is lo
   Object.defineProperty(input, 'files', { value: [Object.assign(csv, { name: 'synthetic-batch.csv' })] });
   input.dispatchEvent(new window.Event('change', { bubbles: true }));
   await waitFor(() => has('预检通过：26 行'));
-  ui.button('确认捕获为暂停批次').click();
+  ui.button('确认捕获为暂停批次').click(); await ui.nextTick();
+  ui.button('捕获批次').click(); // 应用内二次确认（原为原生 confirm）
   await waitFor(() => has('已确认 0 / 26'));
   const batchId = JSON.parse(requests.find(({ path, method }) => path === '/api/v2/batches' && method === 'POST').body).id;
   const isStep = path => path.includes('/items/') || path.endsWith('/steps');
@@ -366,7 +384,8 @@ test('merchant reopens a captured CSV batch after the first group response is lo
   assert.equal(posted().length, 1);
   await ui.mount(Merchant); await waitFor(() => has('在线账本'));
   ui.button('批量资料').click(); await waitFor(() => has(batchId));
-  ui.button(batchId).click(); await waitFor(() => has('已确认 25 / 26'));
+  ui.button('打开批次 ' + batchId).click();
+  await waitFor(() => has('已确认 25 / 26') && [...document.querySelectorAll('button:enabled')].some(button => button.textContent.trim() === '继续原批次'));
   ui.button('继续原批次').click(); await waitFor(() => has('已确认 26 / 26'));
   assert.equal(posted().length, 2);
   const firstIds = JSON.parse(posted()[0].body).taskIds;
@@ -445,10 +464,10 @@ test('merchant batch with no phone column requires review of both spreadsheet an
   assert.equal(capture.disabled, true); await approve();
   const book = await service.relational.getBook(storeA.actor);
   await service.relational.updateMember(storeA.actor, 'ui-member', { name: storeA.name, notes: '复核期间更改', expectedVersion: '0' }, { ...book, id: randomUUID() });
-  capture.click(); await waitFor(() => has('同名档案已变化'));
+  capture.click(); await ui.nextTick(); ui.button('捕获批次').click(); await waitFor(() => has('同名档案已变化'));
   assert.equal(capture.disabled, true);
   assert.ok(!requests.some(row => row.path === '/api/v2/batches' && row.method === 'POST'));
-  await approve(); capture.click(); await waitFor(() => has('已确认 0 / 3'));
+  await approve(); capture.click(); await ui.nextTick(); ui.button('捕获批次').click(); await waitFor(() => has('已确认 0 / 3'));
   ui.button('继续原批次').click(); await waitFor(() => has('已确认 3 / 3'));
   const profiles = (await service.relational.listMembers(storeA.actor)).items;
   assert.equal(profiles.length, 4);

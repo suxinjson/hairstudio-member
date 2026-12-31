@@ -1,5 +1,13 @@
 @import "tailwindcss";
-@source "../../src/components/VoiceSettings.vue";
+/* 桌面通用层：弹窗居中为对话框、焦点环、鼠标指针、.desktop-only 等，与收银端共用同一份。 */
+@import "../../src/desktop-common.css";
+/* 后台复用收银端共享组件（src/components 下的会员、流水、报表、语音、门店设置等），
+   Tailwind 4 默认只扫描 admin/ 目录，必须显式声明，否则共享组件里的工具类
+   （z-40、bg-black/60、rounded-t-[32px]、max-w-lg、sr-only、bg-indigo-700 …）在后台产物中不存在。
+   新增的共享组件放在 src/components 下即自动覆盖，不要再逐个文件登记。 */
+@source "../../src/components/**/*.vue";
+@source "../../src/**/*.js";
+@source "../../src/*.vue";
 
 :root {
   --primary: #167c68;

@@ -43,6 +43,14 @@ services:
         condition: service_completed_successfully
     volumes: ["packages:/app/releases:ro"]
     networks: [private, egress]
+    # Production mode only answers requests relayed by the trusted proxy, so the
+    # probe checks that the API socket accepts connections instead of using HTTP.
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('node:net').connect(48927,'127.0.0.1').once('connect',()=>process.exit(0)).once('error',()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     logging:
       driver: json-file
       options:

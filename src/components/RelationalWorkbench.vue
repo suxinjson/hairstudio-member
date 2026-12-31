@@ -5,6 +5,7 @@
     <p v-if="workspace.state.financialMessage" class="book-panel book-success" role="status">{{ workspace.state.financialMessage }}</p>
     <p v-if="workspace.state.financialError" class="book-panel book-alert" role="alert">{{ workspace.state.financialError }}</p>
     <slot name="connection" />
+    <p v-if="workspace.state.busy" class="busy-pill" role="status">正在处理，请稍候…</p>
 
     <div v-if="active !== 'settings' && !workspace.state.book" class="book-panel book-stack">
       <p :role="workspace.state.error ? 'alert' : 'status'">{{ workspace.state.error || '正在打开账本…' }}</p>
@@ -18,7 +19,8 @@
       :workspace="workspace" 
       :owner="owner" 
       :writable="profileWritable"
-      :cashier-writable="writable" 
+      :cashier-writable="writable"
+      :offline="workspace.mode !== 'standalone' && !online"
       :feature="feature" 
       :announce="announce" 
       :copy-text="copyText"
@@ -34,19 +36,17 @@
     <!-- 2. 账务中心：经营概览与财务流水 -->
     <div v-if="workspace.state.book && showLedger && visitedPages.has('ledger')" v-show="active === 'ledger'" class="space-y-3.5">
       <!-- 账务分栏切换器 -->
-      <div class="ledger-tabs flex gap-1 p-1 bg-slate-200/80 rounded-2xl backdrop-blur-md" role="tablist" aria-label="账务视图">
+      <div class="ledger-tabs flex gap-1 p-1 bg-slate-200/80 rounded-2xl" role="group" aria-label="账务视图">
         <button 
           v-for="view in ledgerViews" 
           :key="view.key" 
           type="button" 
-          role="tab"
           class="ledger-tab-btn flex-1 flex flex-col items-center gap-1 py-2 px-3 rounded-xl text-xs font-bold transition-all"
           :class="ledgerView === view.key ? 'bg-white text-emerald-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
-          :aria-selected="ledgerView === view.key" 
-          :aria-label="view.label"
+          :aria-pressed="ledgerView === view.key"
           @click="ledgerView = view.key"
         >
-          <span class="text-base" aria-hidden="true">{{ view.icon }}</span>
+          <component :is="view.icon" :size="18" aria-hidden="true" />
           <span class="text-[11px]">{{ view.label }}</span>
         </button>
       </div>
@@ -68,7 +68,8 @@
         v-if="feature('cashier') && visitedLedger.has('transactions')" v-show="ledgerView === 'transactions'"
         ref="ledgerPage" 
         :workspace="workspace" 
-        :owner="owner && writable" 
+        :owner="owner && writable"
+        :offline="workspace.mode !== 'standalone' && !online"
         :member-id="history.id"
         :member-name="history.name" 
         :search-query="searchQuery"
@@ -79,23 +80,27 @@
     </div>
 
     <!-- 3. 设置中心主视图 (分类聚合概览与独立二级页面) -->
-    <div v-show="active === 'settings'" class="space-y-3.5">
-      <!-- 概览主视图：分类聚合菜单 -->
+    <!-- 手机：分类列表与详情二选一（下钻）；桌面（≥1024px）：左侧分类 + 右侧详情（.settings-layout） -->
+    <div v-show="active === 'settings'" class="settings-layout">
+      <!-- 分类聚合菜单：手机进入子页后隐藏，桌面常驻左侧 -->
       <SettingsOverview
-        v-if="settingsSubTab === 'overview'"
+        class="settings-nav"
+        :class="{ 'settings-nav-collapsed': settingsSubTab !== 'overview' }"
         :groups="settingsGroups"
+        :active-page="settingsSubTab"
         :store-name="storeName"
         :connection-label="connectionLabel"
         :cloud-online="online"
+        :dirty-pages="dirtyList"
         @navigate="settingsSubTab = $event"
       />
 
-      <!-- 二级设置项主视图 (带顶部返回条) -->
-      <div v-show="settingsSubTab !== 'overview'" class="space-y-3">
+      <!-- 二级设置项主视图 (手机带顶部返回条；桌面只显示标题) -->
+      <div v-show="settingsSubTab !== 'overview'" class="settings-detail space-y-3">
         <div class="settings-page-heading flex items-center justify-between p-3 bg-white rounded-2xl border border-slate-200/90 shadow-xs mb-3">
           <button
             type="button"
-            class="settings-back flex items-center gap-1 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl btn-press"
+            class="settings-back mobile-only flex items-center gap-1 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl btn-press"
             :disabled="workspace.state.busy"
             @click="settingsSubTab = 'overview'"
           >
@@ -109,6 +114,7 @@
           v-if="visitedSettings.has('configuration')" v-show="settingsSubTab === 'configuration'"
           :workspace="workspace"
           :owner="owner && profileWritable"
+          @dirty-change="setDirty('configuration', $event)"
         />
 
         <RelationalBatches
@@ -117,18 +123,20 @@
           :writable="profileWritable"
         />
 
-        <RelationalBackup
-          v-if="visitedSettings.has('backup')" v-show="settingsSubTab === 'backup'"
-          :workspace="workspace"
-          :controller="backup"
-        />
+        <div v-if="visitedSettings.has('backup') && owner && backup && feature('backup')" v-show="settingsSubTab === 'backup'" class="book-stack">
+          <RelationalBackup
+            :workspace="workspace"
+            :controller="backup"
+            @backed-up="emit('backed-up', $event)"
+          />
+        </div>
 
         <div v-if="visitedSettings.has('store')" v-show="settingsSubTab === 'store'">
-          <slot name="store"><slot /></slot>
+          <slot name="store" :set-dirty="value => setDirty('store', value)"><slot /></slot>
         </div>
 
         <div v-if="visitedSettings.has('voice')" v-show="settingsSubTab === 'voice'">
-          <slot name="voice" :active="active === 'settings' && settingsSubTab === 'voice'"><slot /></slot>
+          <slot name="voice" :active="active === 'settings' && settingsSubTab === 'voice'" :set-dirty="value => setDirty('voice', value)"><slot /></slot>
         </div>
 
         <div v-if="settingsSubTab === 'account'">
@@ -143,9 +151,9 @@
           <h3 class="text-base font-black text-slate-900 m-0">使用帮助</h3>
           <div class="space-y-2.5 text-xs text-slate-600 leading-relaxed">
             <p v-if="workspace.mode === 'standalone'" class="m-0"><strong>独立离线：</strong>在离线授权有效期内，本机可读取资料与记账。独立账本不会自动上传云端，请定期保存并核验外部备份。</p>
-            <p v-else-if="workspace.mode === 'cloud'" class="m-0"><strong>云账本：</strong>本机缓存支持断网查看。资金记账需要联网确认，结果未知或短时间同类操作可在铃铛中按原单核对。</p>
-            <p v-else class="m-0"><strong>网页收银：</strong>需要连接服务器才能读取资料和记账。请求结果不明时，先核对原单，再进行下一笔操作。</p>
-            <p class="m-0"><strong>欠款与冲正：</strong>欠款交易须明确勾选同意。店主冲正会保留原记录，只调整账务；实际退款需另行办理。</p>
+            <p v-else-if="workspace.mode === 'cloud'" class="m-0"><strong>云账本：</strong>断网时可以查看本机已同步的资料，充值和消费需要联网。如果提示“结果不确定”，先点顶部的「提醒中心」（铃铛图标）查看这笔有没有记上，再决定要不要重记。</p>
+            <p v-else class="m-0"><strong>网页收银：</strong>需要连接服务器才能查看资料和记账。如果提示“结果不确定”，先点顶部的「提醒中心」（铃铛图标）查看这笔有没有记上，再记下一笔。</p>
+            <p class="m-0"><strong>欠款与冲正：</strong>消费超过余额会形成欠款，需要勾选确认后才能记账。记错的流水由店主冲正：原记录会保留，只是把账调回来；已经付给顾客的钱要另外处理。</p>
             <p class="m-0"><strong>备份：</strong>{{ workspace.mode === 'standalone' ? '从数据备份与恢复保存账本，并确认外部文件读回核验成功。' : '店主可在商家后台执行云端备份，备份结果需核验。' }}</p>
             <p v-if="feature('voice')" class="m-0"><strong>语音：</strong>交易成功后按门店配置播报，是否入账以交易回执为准。</p>
           </div>
@@ -159,7 +167,12 @@
   </div>
 
   <!-- 4. 底部主入口导航栏 (固定居底，三个主功能区，手势安全区适配) -->
-  <nav class="app-nav fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-lg pb-gesture-safe" aria-label="主导航">
+  <nav class="app-nav fixed bottom-0 left-0 right-0 z-30 bg-white/95 border-t border-slate-200/90 shadow-lg pb-gesture-safe" aria-label="主导航">
+    <!-- 桌面侧边栏的品牌区（手机隐藏） -->
+    <div class="app-nav-brand desktop-only" aria-hidden="true">
+      <span class="app-nav-brand-icon"><CreditCard :size="20" /></span>
+      <span class="app-nav-brand-name">会员管家</span>
+    </div>
     <div class="grid h-16 max-w-lg mx-auto" :style="{ gridTemplateColumns: 'repeat(' + navigationCount + ', minmax(0, 1fr))' }">
       <button 
         type="button" 
@@ -172,7 +185,7 @@
         class="app-nav-item flex flex-col items-center justify-center gap-1 text-slate-500 font-bold text-xs btn-press"
       >
         <UsersRound :size="22" aria-hidden="true" />
-        <span>会员</span>
+        <span>会员收银</span>
       </button>
 
       <button 
@@ -186,7 +199,7 @@
         class="app-nav-item flex flex-col items-center justify-center gap-1 text-slate-500 font-bold text-xs btn-press"
       >
         <ChartNoAxesCombined :size="22" aria-hidden="true" />
-        <span>账务</span>
+        <span>财务流水</span>
       </button>
 
       <button 
@@ -199,16 +212,19 @@
         class="app-nav-item flex flex-col items-center justify-center gap-1 text-slate-500 font-bold text-xs btn-press"
       >
         <Settings :size="22" aria-hidden="true" />
-        <span>设置</span>
+        <span>账号与设置</span>
       </button>
     </div>
+    <p class="app-nav-foot desktop-only"><kbd>/</kbd> 搜索　<kbd>Esc</kbd> 返回上一级</p>
   </nav>
+  <ConfirmModal :modal="confirmation" @cancel="finish(false)" @accept="finish(true)" />
   </div>
 </template>
 
 <script setup>
 import { computed, defineAsyncComponent, nextTick, reactive, ref, watch } from 'vue';
-import { UsersRound, ChartNoAxesCombined, Settings, Receipt, BarChart3, ChevronLeft } from 'lucide-vue-next';
+import { UsersRound, ChartNoAxesCombined, Settings, Receipt, BarChart3, ChevronLeft, CreditCard, LayoutDashboard } from 'lucide-vue-next';
+import { useDesktop } from '../composables/useDesktop.js';
 import RelationalMembers from './RelationalMembers.vue';
 import RelationalLedger from './RelationalLedger.vue';
 import FinancialOverview from './FinancialOverview.vue';
@@ -218,6 +234,8 @@ import RelationalPending from './RelationalPending.vue';
 const RelationalBatches = defineAsyncComponent(() => import('./RelationalBatches.vue'));
 const RelationalBackup = defineAsyncComponent(() => import('./RelationalBackup.vue'));
 import SettingsOverview from './SettingsOverview.vue';
+import ConfirmModal from './ConfirmModal.vue';
+import { useConfirm } from '../composables/useConfirm.js';
 
 const props = defineProps({
   workspace: { type: Object, required: true },
@@ -233,18 +251,19 @@ const props = defineProps({
   storeName: { type: String, default: '我的门店' },
   memberNotesLabel: { type: String, default: '会员偏好与备注' },
   connectionLabel: { type: String, default: '' },
-  online: Boolean,
+  online: { type: Boolean, default: true },
   canUpdate: Boolean,
   copyText: Function
 });
 
-const emit = defineEmits(['update:searchQuery', 'update:balanceFilter']);
+const emit = defineEmits(['update:searchQuery', 'update:balanceFilter', 'backed-up']);
 
 const active = ref('members');
 const history = ref({});
 const memberFilter = ref('all');
 const ledgerView = ref('overview');
 const settingsSubTab = ref('overview');
+const isDesktop = useDesktop();
 const visitedSettings = reactive(new Set());
 const visitedPages = reactive(new Set()), visitedLedger = reactive(new Set());
 watch(active, page => visitedPages.add(page), { immediate: true, flush: 'sync' });
@@ -264,9 +283,9 @@ watch([showMembers, showLedger], () => {
 }, { immediate: true });
 
 const ledgerViews = computed(() => [
-  ...(props.feature('reports') ? [{ key: 'overview', label: '经营概览', icon: '📊' }] : []),
-  ...(props.feature('cashier') ? [{ key: 'transactions', label: '财务流水', icon: '📝' }] : []),
-  ...(props.feature('reports') ? [{ key: 'reports', label: '完整报表', icon: '📈' }] : [])
+  ...(props.feature('reports') ? [{ key: 'overview', label: '经营概览', icon: LayoutDashboard }] : []),
+  ...(props.feature('cashier') ? [{ key: 'transactions', label: '财务流水', icon: Receipt }] : []),
+  ...(props.feature('reports') ? [{ key: 'reports', label: '完整报表', icon: BarChart3 }] : [])
 ]);
 watch(ledgerViews, views => {
   if (views.length && !views.some(view => view.key === ledgerView.value)) ledgerView.value = views[0].key;
@@ -284,7 +303,7 @@ const settingsGroups = computed(() => [
   {
     title: '账号与云端',
     items: [
-      { page: 'account', title: '账号与连接', description: '查看账号、授权、设备与退出登录', icon: 'account' }
+      { page: 'account', title: '账号与连接', description: '设备授权、连接状态与账号管理', icon: 'account' }
     ]
   },
   {
@@ -315,6 +334,20 @@ const settingsTitles = {
 };
 
 const currentSettingsTitle = computed(() => settingsTitles[settingsSubTab.value] || '设置');
+
+// ---- 未保存修改（C-06）----
+// 服务与价格 / 门店设置 / 语音播报设置会发出 dirty-change(boolean)。这里记录哪些设置页有未保存修改。
+// 设置子页用 v-if + v-show 保活：在应用内返回、切页签、Esc、Android 返回键时草稿都还在（tests/mobile-product-ui 有用例固定该行为），
+// 所以这些操作不弹确认；真正会丢草稿的是退出登录 / 切换账号（工作区随之卸载），在那之前用 confirmDiscardAll 确认。
+// 设置概览的入口上显示“未保存”标记，让人知道哪一页还有没保存的修改。
+const { confirmation, ask, finish } = useConfirm();
+const dirtyPages = reactive(new Set());
+const dirtyList = computed(() => [...dirtyPages]);
+function setDirty(page, value) { if (value) dirtyPages.add(page); else dirtyPages.delete(page); }
+function confirmDiscard(pages) {
+  const names = pages.map(page => settingsTitles[page] || page).join('、');
+  return ask({ title: '有未保存的修改', message: '「' + names + '」里有未保存的修改，退出登录将丢弃。', confirmText: '退出并丢弃', cancelText: '继续编辑' });
+}
 watch([active, settingsSubTab, ledgerView], async () => {
   await nextTick();
   globalThis.scrollTo?.(0, 0);
@@ -322,9 +355,14 @@ watch([active, settingsSubTab, ledgerView], async () => {
 watch(settingsGroups, groups => {
   if (settingsSubTab.value !== 'overview' && !groups.some(group => group.items.some(item => item.page === settingsSubTab.value))) settingsSubTab.value = 'overview';
 });
+// 桌面是“左侧分类 + 右侧详情”，右侧不能空着：进入设置页时默认选中第一项。手机仍从分类列表下钻。
+const firstSettingsPage = computed(() => settingsGroups.value[0]?.items[0]?.page || 'overview');
+watch([isDesktop, active, settingsSubTab, firstSettingsPage], () => {
+  if (isDesktop.value && active.value === 'settings' && settingsSubTab.value === 'overview') settingsSubTab.value = firstSettingsPage.value;
+}, { flush: 'sync' });
 
 const hasOpenAction = computed(() => Boolean(active.value === 'members' && memberPage.value?.hasOpenAction ||
-  active.value === 'ledger' && ledgerView.value === 'transactions' && ledgerPage.value?.hasOpenAction || active.value === 'settings' && settingsSubTab.value !== 'overview'));
+  active.value === 'ledger' && ledgerView.value === 'transactions' && ledgerPage.value?.hasOpenAction || active.value === 'settings' && !isDesktop.value && settingsSubTab.value !== 'overview'));
 const bookKey = computed(() => JSON.stringify([props.identity, props.workspace.state.book?.ledgerEpoch]));
 
 watch(() => props.identity, () => {
@@ -333,6 +371,7 @@ watch(() => props.identity, () => {
   ledgerView.value = ledgerViews.value[0]?.key || 'summary';
   settingsSubTab.value = 'overview';
   visitedSettings.clear();
+  finish(false); dirtyPages.clear();
   visitedPages.clear(); visitedPages.add(active.value); visitedLedger.clear(); visitedLedger.add(ledgerView.value);
 });
 
@@ -359,7 +398,25 @@ function openLedgerView(view = 'transactions') {
   active.value = 'ledger';
   ledgerView.value = ledgerViews.value.some(item => item.key === view) ? view : ledgerViews.value[0].key;
 }
-function openSettings() { if (!props.workspace.state.busy) { active.value = 'settings'; settingsSubTab.value = 'overview'; } }
+function openSettings() { if (!props.workspace.state.busy) { active.value = 'settings'; settingsSubTab.value = isDesktop.value ? firstSettingsPage.value : 'overview'; } }
+
+// 供浏览器地址栏（后退 / 前进 / 刷新）恢复页面；只改页面级状态，不触碰弹窗。
+function navigate({ page, ledgerView: view, settingsSubTab: sub } = {}) {
+  if (props.workspace.state.busy) return false;
+  if (page === 'members' && showMembers.value) { active.value = 'members'; return true; }
+  if (page === 'ledger' && showLedger.value) {
+    history.value = {};
+    active.value = 'ledger';
+    if (ledgerViews.value.some(item => item.key === view)) ledgerView.value = view;
+    return true;
+  }
+  if (page === 'settings') {
+    active.value = 'settings';
+    settingsSubTab.value = sub && settingsGroups.value.some(group => group.items.some(item => item.page === sub)) ? sub : isDesktop.value ? firstSettingsPage.value : 'overview';
+    return true;
+  }
+  return false;
+}
 
 function openPage(id) {
   if (props.workspace.state.busy) return false;
@@ -385,6 +442,8 @@ watch(() => props.balanceFilter, (val) => {
 defineExpose({
   activeTab: active,
   ledgerView,
+  settingsSubTab,
+  navigate,
   hasOpenAction,
   openHistory,
   openAccount: () => openPage('account'),
@@ -404,6 +463,9 @@ defineExpose({
       emit('update:balanceFilter', filter);
     }
   },
+  // 登出 / 切换账号前调用：任一设置页还有未保存修改时先确认。返回 true（或解析为 true）表示可以继续。
+  confirmDiscardAll: () => dirtyPages.size ? confirmDiscard([...dirtyPages]) : true,
+  hasUnsaved: () => dirtyPages.size > 0,
   goHome: () => {
     if (props.workspace.state.busy || active.value === 'members' && memberPage.value?.goBack() ||
         active.value === 'ledger' && ledgerView.value === 'transactions' && ledgerPage.value?.goBack()) {
@@ -414,7 +476,7 @@ defineExpose({
       active.value = homePage.value;
       return true;
     }
-    if (active.value === 'settings' && settingsSubTab.value !== 'overview') {
+    if (active.value === 'settings' && !isDesktop.value && settingsSubTab.value !== 'overview') {
       settingsSubTab.value = 'overview';
       return true;
     }

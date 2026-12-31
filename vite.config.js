@@ -16,6 +16,15 @@ export default defineConfig({
     }
   },
   build: {
-    outDir: 'dist'
+    outDir: 'dist',
+    rollupOptions: {
+      output: {
+        // 给依赖包固定、有意义的分包名(原先 Vue 运行时被并进名为 useModalLayers 的业务分包),便于长期缓存。
+        manualChunks(id) {
+          if (/node_modules[\\/](@vue|vue)[\\/]/.test(id)) return 'vue';
+          if (/node_modules[\\/]lucide-vue-next[\\/]/.test(id)) return 'icons';
+        }
+      }
+    }
   }
 });

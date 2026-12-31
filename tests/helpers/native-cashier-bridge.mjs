@@ -11,3 +11,4 @@ export const createRelationalNativeSession = () => fixture().session;
 export const createNativeWorkspace = () => fixture().workspace;
 export const createNativeUpdate = () => fixture().update;
 export const cloudDeviceBridge = { copyText: async () => {} };
+export const createNativeArchiveController = () => fixture().archive ?? null;

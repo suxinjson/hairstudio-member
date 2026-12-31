@@ -4,6 +4,7 @@
     <p v-if="!rows.length">暂无待核对资金原单。</p>
     <article v-for="row in rows" :key="row.id" class="financial-pending book-stack">
       <strong>{{ row.response?.review?.memberName || '会员原单' }} · {{ label(row.command.type) }} ¥{{ amount(row) }}</strong>
+      <p v-if="row.command.type === 'consume'" class="break-all">{{ consumptionLabel(row.command) }}</p>
       <p v-if="row.response?.status === 'committed'">这笔已经完成，本次没有再次记账。该笔完成后余额 ¥{{ displayCents(row.response.result.balanceAfterCents) }}。</p>
       <p v-else-if="row.response?.status === 'cancelled'">本次已取消，没有入账。<span v-if="row.response.linkedEntryId">已关联核对流水 {{ row.response.linkedEntryId }}。</span></p>
       <p v-else-if="row.response?.status === 'expired'">本次待办已到期，不会再执行。</p>
@@ -24,18 +25,18 @@
         </template>
       </div>
       <div v-if="matchingId === row.id" class="book-stack">
-        <label>选择实际已完成的流水<select v-model="selectedEntry"><option value="">请选择并核对时间与金额</option><option v-for="entry in candidates" :key="entry.id" :value="entry.id">{{ time(entry.occurredAt) }} · ¥{{ displayCents(entry.type === 'recharge' ? entry.actualPayCents : String(-BigInt(entry.deltaCents))) }} · {{ entry.remark || entry.itemsSummary || entry.id }}</option></select></label>
+        <label>选择实际已完成的流水<select v-model="selectedEntry"><option value="">请选择并核对时间与金额</option><option v-for="entry in candidates" :key="entry.id" :value="entry.id">{{ time(entry.occurredAt) }} · ¥{{ displayCents(entry.type === 'recharge' ? entry.actualPayCents : String(-BigInt(entry.deltaCents))) }} · {{ entry.type === 'consume' ? consumptionLabel(entry) : entry.remark || entry.id }}</option></select></label>
         <p>确认后将取消本次未执行意图，并关联所选流水；不会再次记账。</p>
         <button type="button" :disabled="busy || !selectedEntry" @click="link(row.id)">已核实，关联这笔并取消本次</button>
       </div>
     </article>
-    <p v-if="message || workspace.state.financialError" role="status">{{ message || workspace.state.financialError }}</p>
+    <div role="status" aria-live="polite"><p v-if="message || workspace.state.financialError">{{ message || workspace.state.financialError }}</p></div>
   </section>
 </template>
 
 <script setup>
 import { computed, ref } from 'vue';
-import { displayCents } from '../relational-presentation.js';
+import { consumptionLabel, displayCents } from '../relational-presentation.js';
 const props = defineProps({ workspace: { type: Object, required: true } });
 defineEmits(['view-ledger']);
 const rows = computed(() => props.workspace.state.financialRows ?? []), busy = ref(false), message = ref('');

@@ -98,8 +98,9 @@
 </template>
 
 <script setup>
-import { computed } from 'vue';
+import { computed, onMounted, onUnmounted } from 'vue';
 import { isValidMoney } from '../money.js';
+import { amountKeyAction, appendAmountChar, isEditableTarget } from './business-amount.js';
 
 const props = defineProps({
   modelValue: {
@@ -112,11 +113,17 @@ const props = defineProps({
   },
   theme: {
     type: String,
-    default: 'primary' // 'primary' | 'danger'
+    default: 'primary' // 'primary' | 'consume' | 'danger'
   },
   disabled: {
     type: Boolean,
     default: false
+  },
+  // 电脑键盘直接录入：数字键 / 小数点 / Backspace / Delete 清空 / Enter 核对。
+  // 上层有弹窗覆盖键盘时必须关闭，否则按键会改动弹窗背后的金额。
+  keyboard: {
+    type: Boolean,
+    default: true
   }
 });
 
@@ -127,9 +134,10 @@ const isValidAmount = computed(() => {
 });
 
 const confirmColorClass = computed(() => {
-  return props.theme === 'danger' 
-    ? 'bg-gradient-to-b from-rose-500 to-rose-600 hover:from-rose-600 active:from-rose-700 shadow-rose-500/30' 
-    : 'bg-gradient-to-b from-emerald-600 to-emerald-700 hover:from-emerald-700 active:from-emerald-800 shadow-emerald-600/30';
+  if (props.theme === 'danger') return 'bg-gradient-to-b from-rose-500 to-rose-600 hover:from-rose-600 active:from-rose-700 shadow-rose-500/30';
+  // 消费扣款统一使用琥珀色（欠款才用红色），与流水、报表、会员列表一致。
+  if (props.theme === 'consume') return 'bg-gradient-to-b from-amber-600 to-amber-700 hover:from-amber-700 active:from-amber-800 shadow-amber-600/30';
+  return 'bg-gradient-to-b from-emerald-600 to-emerald-700 hover:from-emerald-700 active:from-emerald-800 shadow-emerald-600/30';
 });
 
 function triggerHaptic() {
@@ -142,24 +150,8 @@ function triggerHaptic() {
 
 function append(char) {
   triggerHaptic();
-  let val = props.modelValue || '';
-  if (char === '.') {
-    if (val.includes('.')) return;
-    if (val === '') val = '0';
-  }
-  if (val.includes('.')) {
-    const parts = val.split('.');
-    if (parts[1].length >= 2 && char !== '.') return;
-    if (char !== '.') char = char.slice(0, 2 - parts[1].length);
-  }
-  if (val.length > 8) return;
-  
-  if (val === '0' && char !== '.') {
-    val = char;
-  } else {
-    val += char;
-  }
-  emit('update:modelValue', val);
+  const next = appendAmountChar(props.modelValue, char);
+  if (next !== null) emit('update:modelValue', next);
 }
 
 function backspace() {
@@ -180,4 +172,20 @@ function handleConfirm() {
   triggerHaptic();
   emit('confirm');
 }
+
+// 物理键盘：焦点在输入框 / 下拉里时按键属于该控件；焦点在按钮上时 Enter 保持按钮自身的点击语义。
+function onKeydown(event) {
+  if (!props.keyboard || props.disabled || event.defaultPrevented || isEditableTarget(event.target)) return;
+  const action = amountKeyAction(event);
+  if (!action) return;
+  if (action.type === 'confirm') {
+    if (event.target?.closest?.('button, a, summary') || !isValidAmount.value) return;
+    handleConfirm();
+  } else if (action.type === 'char') append(action.value);
+  else if (action.type === 'backspace') backspace();
+  else clear();
+  event.preventDefault();
+}
+onMounted(() => window.addEventListener('keydown', onKeydown));
+onUnmounted(() => window.removeEventListener('keydown', onKeydown));
 </script>

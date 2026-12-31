@@ -13,10 +13,8 @@ html {
 :root {
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --app-accent: #167c68;
-  --app-ink: #1a2722;
-  --app-border: #d8e3de;
-  --app-canvas: #f2f6f4;
+  /* 设计令牌（--app-accent / --app-ink / --app-border / --app-canvas 等）统一在 relational-workspace.css 定义，
+     这里不再重复，避免两份值冲突。 */
 }
 
 /* Android 按实际系统栏/输入法 Insets 避让 WebView，网页不得重复预留。 */
@@ -110,7 +108,7 @@ body {
 .settings-entry-copy { display: grid; gap: 6px; flex: 1; }
 .settings-entry-copy strong { font-size: 17px; line-height: 1.4; }
 .settings-entry-copy small { font-size: 14px; line-height: 1.5; color: #64748b; }
-.settings-chevron { flex-shrink: 0; color: #94a3b8; font-size: 24px; }
+.settings-chevron { flex-shrink: 0; color: #64748b; font-size: 24px; }
 
 .app-toast {
   width: max-content;
@@ -132,9 +130,9 @@ body {
 }
 .app-header .brand-title { color: var(--app-ink); }
 .app-header .header-search input { background: #f1f5f4; border-color: #dfe7e4; color: var(--app-ink); font-weight: 600; }
-.app-header .header-search input::placeholder { color: #637771; }
+.app-header .header-search input::placeholder { color: #5b6b65; }
 .app-header .header-search input:focus { border-color: #167c68; }
-.app-header .header-search > span { color: #637771; }
+.app-header .header-search > span { color: #5b6b65; }
 .app-header .register-member { background: #167c68; background-image: none; box-shadow: none; }
 
 .header-inner { padding: 8px 12px 10px; }
@@ -153,13 +151,7 @@ body {
 
 .ledger-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 13px; background: #e5ece8; }
 .ledger-tabs button { min-height: 44px; padding: 10px 4px; border-radius: 10px; font-size: 15px; font-weight: 700; color: #52626a; transition: background-color 0.15s ease; }
-.ledger-tabs button[aria-selected="true"] { color: #0b5e4a; background: white; font-weight: 900; box-shadow: 0 2px 8px rgba(16, 124, 104, 0.14), 0 1px 2px rgba(0, 0, 0, 0.04); }
-
-.app-header input {
-  background: #304147;
-  border-color: #506168;
-  border-radius: 14px;
-}
+.ledger-tabs button[aria-pressed="true"] { color: #0b5e4a; background: white; font-weight: 900; box-shadow: 0 2px 8px rgba(16, 124, 104, 0.14), 0 1px 2px rgba(0, 0, 0, 0.04); }
 
 .app-content {
   width: 100%;
@@ -227,15 +219,8 @@ body {
   border-radius: 9px !important;
 }
 
-.app-shell .text-xs {
-  font-size: 14px;
-  line-height: 1.45;
-}
-
-.app-shell .text-sm {
-  font-size: 16px;
-  line-height: 1.5;
-}
+/* .app-shell .text-xs / .text-sm 的最终字号由 mobile-workspace.css 定义（后加载，同特异性必胜）；
+   此处原有的 14px / 16px、15px / 17px 两组值从未生效，已删除，避免误导。 */
 
 .app-shell [class*="text-[11px]"] {
   font-size: 13px;
@@ -288,7 +273,7 @@ body {
 }
 
 .app-shell input::placeholder {
-  opacity: 0.78;
+  opacity: 1;
 }
 
 .app-shell [class*="rounded-t-[32px]"] {
@@ -372,14 +357,11 @@ body {
 
 .feedback-backdrop {
   background: rgb(13 24 28 / 72%);
-  backdrop-filter: blur(4px);
 }
 
 .app-modal-backdrop {
   min-height: 100dvh;
   background-color: rgb(15 27 31 / 64%);
-  backdrop-filter: blur(7px) saturate(80%);
-  -webkit-backdrop-filter: blur(7px) saturate(80%);
   overscroll-behavior: contain;
 }
 
@@ -767,8 +749,6 @@ body {
 .consume-sheet .keypad-confirm:not(:disabled) { background: #167c68; box-shadow: none; }
 .consume-sheet-debt .keypad-confirm:not(:disabled) { background: #b42318; }
 .member-detail-header-copy > div:first-child, .member-detail-header-copy > .w-13, .member-detail-header-copy > .w-12 { background: #e2f1ea; background-image: none; color: #167c68; box-shadow: none; }
-.member-detail-actions button:first-child { background: #e2f1ea; background-image: none; color: #116a57; box-shadow: none; }
-.member-detail-actions button:last-child { background: #167c68; background-image: none; color: white; box-shadow: none; }
 .app-shell .consume-amount-debt { background: #fff4ef; border-color: #ce3d29; box-shadow: 0 0 0 3px #fce1d9; }
 .debt-warning { display: grid; gap: 5px; padding: 12px; border: 1px solid #efad9e; border-left: 4px solid #c53121; border-radius: 12px; background: #fff1eb; color: #962717; text-align: left; font-size: 14px; }
 .debt-warning strong { font-size: 16px; }
@@ -916,7 +896,7 @@ body {
 
 /* 输入框与按钮微交互 */
 .btn-press {
-  transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: transform 0.15s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .btn-press:active {
@@ -947,10 +927,10 @@ body {
 .header-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .header-store-row { display: flex; align-items: center; gap: 10px; min-width: 0; margin-top: 2px; }
 .header-store-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #5b6c65; font-size: 13px; }
-.header-meta { margin-top: 0; color: #71817a; font-size: 11px; }
+.header-meta { margin-top: 0; color: #5b6b65; font-size: 11px; }
 .app-header .notice-entry { position: relative; display: grid; place-items: center; flex: none; width: 42px; height: 44px; padding: 0; color: #62746a; border: 1px solid #e2eae5; background: #f7faf8; border-radius: 13px; }
 .app-header .notice-entry.has-notices { color: #99651e; background: #fffbf1; border-color: #eee1c4; }
-.notice-count { position: absolute; top: -4px; right: -4px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border: 2px solid #fff; border-radius: 10px; background: #b97529; color: #fff; font-size: 10px; line-height: 1; font-weight: 800; }
+.notice-count { position: absolute; top: -4px; right: -4px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border: 2px solid #fff; border-radius: 10px; background: #b97529; color: #fff; font-size: 11px; line-height: 1; font-weight: 800; }
 .notice-ticker { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 0 7px 0 0; background: #fff9ed; border: 1px solid #f1e5ce; border-radius: 12px; }
 .notice-preview { display: flex; align-items: center; flex: 1; min-width: 0; gap: 9px; min-height: 46px; padding: 11px 12px; color: #92682b; text-align: left; }
 .notice-preview > svg { flex: none; }
@@ -988,11 +968,11 @@ body {
 .notice-view-tabs button[aria-pressed="true"] { background: #fff; color: #136c55; box-shadow: 0 1px 4px rgb(27 54 42 / 7%); }
 .notice-view-tabs span { font-size: 12px; opacity: .8; font-variant-numeric: tabular-nums; }
 .notice-card { background: #fff; border: 1px solid #e1e9e4; padding: 17px; border-radius: 16px; box-shadow: 0 2px 6px rgb(31 49 38 / 2%); }
-.notice-card-top { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; font-size: 12px; color: #79867f; }
+.notice-card-top { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; font-size: 12px; color: #5b6b65; }
 .notice-type-label { display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; border-radius: 6px; color: #276f9b; background: #edf5fb; font-weight: 700; }
 .notice-type-reminder .notice-type-label { background: #fff5e4; color: #9c6714; }
 .notice-type-warning .notice-type-label { background: #fff0e9; color: #ac4d2e; }
-.notice-read-label { margin-left: auto; color: #7d8982; }
+.notice-read-label { margin-left: auto; color: #5b6b65; }
 .notice-card h3 { margin-top: 12px; font-size: 18px; font-weight: 750; color: #2b3d34; }
 .notice-body { margin-top: 8px; white-space: pre-wrap; font-size: 15px; line-height: 1.75; color: #58685f; overflow-wrap: anywhere; }
 .notice-handled { background: #fbfcfb; }
@@ -1004,7 +984,7 @@ body {
 .notice-delete { display: inline-flex; gap: 5px; align-items: center; margin-left: auto; color: #7e8983; }
 .notice-delete:hover { background: #fff0ec; color: #a34c36; }
 .notice-center button:disabled { opacity: .5; }
-.notice-card-hint, .notice-footnote { font-size: 12px; line-height: 1.7; color: #7c8981; }
+.notice-card-hint, .notice-footnote { font-size: 12px; line-height: 1.7; color: #5b6b65; }
 .notice-card-hint { margin-top: 12px; color: #9c6714; }
 .notice-footnote { text-align: center; padding: 4px 12px; }
 .notice-empty { display: grid; justify-items: center; gap: 12px; padding: 48px 16px; border: 1px dashed #d6e4db; border-radius: 16px; background: #fafcfb; text-align: center; color: #6b9b84; }
@@ -1033,7 +1013,7 @@ body {
 .cash-metrics > div:last-child strong { color: #41628c; }
 .cash-metrics span { font-size: 12px; color: #72847a; }
 .cash-snapshot { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 10px; padding-top: 17px; border-top: 1px solid #edf1ee; }
-.cash-snapshot dt { color: #7a887f; font-size: 12px; }
+.cash-snapshot dt { color: #5b6b65; font-size: 12px; }
 .cash-snapshot dd { margin-top: 6px; font-size: 17px; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .cash-snapshot small { font-size: 12px; font-weight: 500; }
 .cash-snapshot-debt dd { color: #b35b42; }
@@ -1145,7 +1125,8 @@ body {
 
 /* ═══════════════════════════════════════════════════════════════
    老年人友好 · 简约高级增强层
-   原则：大字体（≥16px）、大触控（≥48px）、高对比度、充足留白
+   原则：大触控、高对比度、充足留白。注意：同选择器的字号以后加载的 mobile-workspace.css 为准
+   （例如 .app-shell .text-xs 实际为 13px、导航文字 13px），本层里被覆盖的字号已清理。
    ═══════════════════════════════════════════════════════════════ */
 
 /* ── 全局基础 ── */
@@ -1161,7 +1142,6 @@ body {
 
 /* ── 导航栏：更大图标和文字 ── */
 .app-shell .app-nav-item {
-  font-size: 15px;
   font-weight: 700;
   gap: 5px;
 }
@@ -1452,13 +1432,6 @@ body {
   font-size: 14px;
 }
 
-/* ── 提示文字统一增大 ── */
-.app-shell .text-xs {
-  font-size: 15px;
-}
-.app-shell .text-sm {
-  font-size: 17px;
-}
 
 /* ── 窄屏适配：保持大字体不缩小 ── */
 @media (max-width: 380px) {

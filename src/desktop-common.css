@@ -1,0 +1,114 @@
+/* ==========================================================================
+   桌面端通用层（收银端与 admin 后台共用，不含 .app-shell 专属布局）
+   断点约定：宽度 ≥ 1024px 为桌面布局，< 1024px 保持手机布局不变。
+   详见 docs/review/DESKTOP_CONVENTIONS.md
+   ========================================================================== */
+
+:root {
+  /* CSS 媒体查询里不能直接用变量，这里仅作文档与 JS 读取用；断点写死为 1024px。 */
+  --desktop-breakpoint: 1024px;
+  --desktop-dialog-w: 560px;
+  --desktop-dialog-w-wide: 760px;
+}
+
+/* ---- 显示开关：.desktop-only 仅 ≥1024px 显示，.mobile-only 仅 <1024px 显示 ---- */
+@media (max-width: 1023.98px) {
+  .desktop-only { display: none !important; }
+}
+@media (min-width: 1024px) {
+  .mobile-only { display: none !important; }
+}
+
+/* ---- 键盘焦点环：所有可交互控件统一，鼠标点击不出现 ---- */
+:is(a[href], button, summary, select, input, textarea, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 3px solid #167c68;
+  outline-offset: 2px;
+}
+
+/* ---- 跳到主要内容（键盘用户从头部直接进入内容） ---- */
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: -64px;
+  z-index: 200;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: #167c68;
+  color: #fff;
+  font-weight: 700;
+  transition: top 120ms ease;
+}
+.skip-link:focus { top: 8px; }
+
+/* ---- 遮罩：纯色半透明，不再全屏模糊（低端 WebView 与桌面合成开销） ---- */
+.app-modal-backdrop, .feedback-backdrop {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* 抽屉/淡入动画：收银端的 style.css 也有同名定义，这里补上让后台（不加载 style.css）也生效。
+   @keyframes fadeIn / slideUp 由两端共用的 relational-workspace.css 提供。 */
+.animate-fade-in { animation: fadeIn 0.16s ease-out forwards; }
+.animate-slide-up { animation: slideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+
+@keyframes dialogPop {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ---- 鼠标与键盘：只对“有精确指针”的设备生效，不影响手机触摸 ---- */
+@media (hover: hover) and (pointer: fine) {
+  button:not(:disabled), [role="button"], summary, select, a[href], input[type="checkbox"], input[type="radio"],
+  input[type="range"], label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) {
+    cursor: pointer;
+  }
+  button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
+  .btn-press:hover:not(:disabled) { filter: brightness(0.97); }
+  .btn-press:active:not(:disabled) { transform: none; }
+}
+
+/* ---- 桌面：弹窗/抽屉居中为对话框 ---------------------------------------------
+   手机上的底部抽屉（.app-modal-backdrop + .app-modal-surface，带 justify-end）在 ≥1024px
+   自动变为居中的对话框，业务组件无需修改。
+   - 想要更宽的对话框：在 .app-modal-surface 上加 .dialog-wide
+   - 想在桌面上继续贴底显示：在 .app-modal-backdrop 上加 .dialog-sheet-keep
+   - 桌面样式的对话框容器类名：.dialog-sheet（可给新组件直接使用）
+   -------------------------------------------------------------------------- */
+@media (min-width: 1024px) {
+  .app-modal-backdrop:not(.dialog-sheet-keep) {
+    justify-content: center;
+    align-items: center;
+    padding: 24px;
+  }
+  .app-modal-backdrop:not(.dialog-sheet-keep) .app-modal-surface:not(.feedback-dialog),
+  .dialog-sheet {
+    width: min(100%, var(--desktop-dialog-w));
+    max-width: min(100%, var(--desktop-dialog-w));
+    margin: 0;
+    border-radius: 16px !important;
+    box-shadow: 0 24px 64px rgb(12 28 32 / 28%), 0 4px 14px rgb(12 28 32 / 12%);
+  }
+  .app-modal-backdrop:not(.dialog-sheet-keep) .app-modal-surface.dialog-wide:not(.feedback-dialog),
+  .dialog-sheet.dialog-wide {
+    width: min(100%, var(--desktop-dialog-w-wide));
+    max-width: min(100%, var(--desktop-dialog-w-wide));
+  }
+  .app-modal-backdrop:not(.dialog-sheet-keep) .app-modal-surface.animate-slide-up,
+  .app-modal-backdrop:not(.dialog-sheet-keep) .app-modal-surface.animate-scale-up {
+    animation: dialogPop 0.16s ease-out both;
+  }
+  .app-modal-backdrop:not(.dialog-sheet-keep) .app-modal-surface:not(.feedback-dialog) { max-height: min(90dvh, 860px); }
+  /* 手机抽屉顶部的拖拽条在桌面没有意义 */
+  .app-modal-backdrop:not(.dialog-sheet-keep) .app-modal-surface::before { display: none; }
+  .app-modal-backdrop:not(.dialog-sheet-keep) .app-modal-surface.feedback-dialog { border-radius: 16px; }
+
+  /* 栅格工具：给桌面宽屏的多栏排布使用 */
+  .desktop-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+  .desktop-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 16px; }
+  /* 左列表 + 右详情 */
+  .desktop-split { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); gap: 24px; align-items: start; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-modal-backdrop > .app-modal-surface { animation: none !important; }
+}

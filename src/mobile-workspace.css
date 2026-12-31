@@ -154,6 +154,7 @@ html.native-system-insets { --safe-top: 0px; --safe-bottom: 0px; }
 .app-shell .settings-back { min-width: 88px; min-height: 44px; }
 .app-shell .settings-page-heading { gap: 8px; }
 .app-shell .settings-page-heading h2 { text-align: right; font-size: 16px; }
+.app-shell .ledger-tabs { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); align-items: stretch; }
 .app-shell .ledger-tabs button { min-height: 44px; padding: 8px 6px; font-size: 14px; }
 .app-shell .ledger-entry-heading { align-items: start; }
 .app-shell .ledger-entry-name { white-space: normal; overflow-wrap: anywhere; }
@@ -209,8 +210,6 @@ html.native-system-insets { --safe-top: 0px; --safe-bottom: 0px; }
 .consume-review-active { display: block; }
 .service-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .service-preset { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; min-width: 0; min-height: 48px; }
-.service-presets-list { grid-template-columns: minmax(0, 1fr); }
-.service-presets-list .service-preset { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; }
 .service-preset-name { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .service-preset-price { flex: none; white-space: nowrap; }
 .app-shell .configuration-currency { min-height: 46px; height: auto; }
@@ -267,7 +266,7 @@ html.native-system-insets { --safe-top: 0px; --safe-bottom: 0px; }
 }
 /* 减少动画干扰 */
 @media (prefers-reduced-motion: reduce) {
-  .app-shell *, .app-shell *::before, .app-shell *::after { 
+  *, *::before, *::after {
     animation-duration: .01ms !important; 
     animation-iteration-count: 1 !important; 
     transition-duration: .01ms !important; 
@@ -297,8 +296,8 @@ html.native-system-insets { --safe-top: 0px; --safe-bottom: 0px; }
   .app-shell .member-balance-value { font-size: 22px; }
 }
 
-/* 超大屏幕限制最大宽度 */
-@media (min-width: 768px) {
+/* 平板（768–1023px）限制内容宽度；≥1024px 由 desktop-workspace.css 接管（侧栏 + 约 1200px 内容区） */
+@media (min-width: 768px) and (max-width: 1023.98px) {
   .app-shell .cashier-content { max-width: 672px; }
   .app-shell .customer-list { max-width: 100%; }
 }

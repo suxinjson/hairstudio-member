@@ -402,7 +402,11 @@ test('immutable sale snapshots survive repricing, disabled plans, reversal and o
   for (const extra of [{ actorId: randomUUID() }, { deviceId: randomUUID() }]) await assert.rejects(ledger.executeCommand(identity, { ...request, ...extra }), { status: 403 });
   assert.equal(await count('ledger_entries'), 0);
   const receipt = await ledger.executeCommand(identity, request);
-  const spent = await command(member.id, 'consume', { amountCents: '2020', configurationVersion: '1', items: [{ serviceId: 'cut', name: '剪发', quantity: 2, unitPriceCents: '1010' }] });
+  const spent = await command(member.id, 'consume', { amountCents: '2020', itemsSummary: '自定义消费', remark: '靠窗座位', configurationVersion: '1', items: [{ serviceId: 'cut', name: '剪发', quantity: 2, unitPriceCents: '1010' }] });
+  for (const search of ['剪发', '靠窗']) {
+    const found = (await ledger.listLedger(identity, { search })).items;
+    assert.equal(found.find(row => row.id === spent.entryId)?.itemsSummary, '剪发 ×2');
+  }
   await ledger.updateConfiguration(identity, { expectedVersion: '1', services: [{ id: 'cut', name: '新剪发', priceCents: '9999' }], rechargePlans: [], rechargeSettings: { giftEnabled: false, giftRateBasisPoints: 0 } }, { id: randomUUID(), storeId: identity.store_id, ledgerEpoch: identity.ledgerEpoch });
   assert.deepEqual(await ledger.executeCommand(identity, request), receipt);
   await assert.rejects(command(member.id, 'consume', { amountCents: '2020', configurationVersion: '1', items: [{ serviceId: 'cut', name: '剪发', quantity: 2, unitPriceCents: '1010' }] }), { code: 'CONFIGURATION_VERSION_CHANGED' });

@@ -8,7 +8,7 @@
       <span v-if="filter !== 'all'" class="filter-active-dot" aria-hidden="true"></span>
     </button>
     <div v-if="open" id="customer-filter-menu" class="customer-filter-menu" :style="{ maxHeight: `${menuHeight}px` }" role="menu" aria-label="会员范围" @keydown="moveFocus">
-      <p>查看哪些会员</p>
+      <p aria-hidden="true">查看哪些会员</p>
       <button v-for="item in MEMBER_FILTERS" :key="item.value" type="button" role="menuitemradio" :aria-checked="filter === item.value"
         @click="select(item.value)">
         <span><strong>{{ item.label }}</strong><small>{{ item.description }}</small></span><Check v-if="filter === item.value" :size="19" aria-hidden="true" />
@@ -20,6 +20,7 @@
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue';
 import { SlidersHorizontal, Check } from 'lucide-vue-next';
 import { MEMBER_FILTERS } from '../member-filters.js';
+import { DESKTOP_QUERY } from '../composables/useDesktop.js';
 
 const props = defineProps({ filter: { type: String, default: 'all' }, open: Boolean });
 const emit = defineEmits(['update:filter', 'update:open']);
@@ -32,7 +33,8 @@ function measureMenu() {
   if (!props.open || !root.value) return;
   const viewport = window.visualViewport;
   const viewportBottom = (viewport?.offsetTop || 0) + (viewport?.height || window.innerHeight);
-  const navigation = document.querySelector('.app-nav')?.getBoundingClientRect();
+  // 桌面（>=1024px）的 .app-nav 是左侧栏（top 为 0、高度占满），不是底部导航，不能当作菜单下边界。
+  const navigation = window.matchMedia?.(DESKTOP_QUERY)?.matches ? null : document.querySelector('.app-nav')?.getBoundingClientRect();
   const bottom = navigation?.height > 0 ? Math.min(viewportBottom, navigation.top) : viewportBottom;
   menuHeight.value = Math.max(44, Math.min(380, bottom - root.value.getBoundingClientRect().bottom - 20));
 }

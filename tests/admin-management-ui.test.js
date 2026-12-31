@@ -64,6 +64,9 @@ test('voice conflicts preserve draft inputs and use the new version only after e
   button('保存播报配置').click(); await flush();
   assert.deepEqual(save.mock.calls.map(call => call.arguments[1]), [2, 2]);
   button('重新加载配置').click(); await flush();
+  // 有未保存草稿时，重新加载先走应用内确认框，确认后才覆盖。
+  assert.equal(document.querySelector('[aria-label="消费播报语句"]').value, '我的草稿');
+  button('放弃修改并重新加载').click(); await flush();
   assert.equal(document.querySelector('[aria-label="消费播报语句"]').value, '其他页面模板');
   assert.equal(document.querySelector('[aria-label="播报总开关"]').getAttribute('aria-checked'), 'false');
   button('保存播报配置').click(); await flush();
@@ -95,7 +98,7 @@ test('switching providers resets API parameters and requires the matching provid
   const { voicePlayer } = await import('../admin/src/utils/voice-player.js');
   const preview = t.mock.method(voicePlayer, 'queueSpeak', async () => {});
   await mount(VoiceSettings);
-  const chooseProvider = name => [...document.querySelectorAll('div')].find(element => element.textContent.trim() === name).click();
+  const chooseProvider = name => [...document.querySelectorAll('[role="radio"]')].find(element => element.textContent.includes(name)).click();
   await input('[aria-label="语音服务密钥"]', 'fish-draft-secret');
   chooseProvider('HeyGen'); await flush();
   const key = document.querySelector('[aria-label="语音服务密钥"]');

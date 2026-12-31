@@ -27,8 +27,10 @@ export function usePerformanceOptimization() {
 
   let cleanup = null;
 
+  // 重新检测会覆盖电量等异步得到的状态，所以单独保存，每次刷新时合并回去。
+  let extra = {};
   function updateConfig() {
-    capabilities.value = detectDeviceCapabilities();
+    capabilities.value = { ...detectDeviceCapabilities(), ...extra };
     config.value = getPerformanceConfig(capabilities.value);
   }
 
@@ -39,14 +41,13 @@ export function usePerformanceOptimization() {
     // 电池状态检测
     const battery = await detectBatteryStatus();
     if (battery.isLowBattery) {
-      capabilities.value.isLowBattery = true;
-      capabilities.value.batteryLevel = battery.batteryLevel;
+      extra = { ...extra, isLowBattery: true, batteryLevel: battery.batteryLevel };
       updateConfig();
     }
 
     // 监听性能变化
     cleanup = watchPerformanceChanges((changes) => {
-      Object.assign(capabilities.value, changes);
+      extra = { ...extra, ...changes };
       updateConfig();
     });
   });

@@ -6,8 +6,42 @@ import { normalizeMemberName } from './member-identity.js';
 
 const columns = Object.freeze({ name: ['name', '姓名', '会员姓名'], phone: ['phone', '电话', '手机号'], notes: ['notes', '备注'], tags: ['tags', '标签'],
   id: ['id', '会员编号', '会员单号'], version: ['version', '档案版本'] });
+// 单个资料批次的上限由服务端 batchRequest(1–500 行,整个请求 ≤ 512 KiB)决定,客户端必须与之一致。
+// 解析层(admin/src/utils/import-budget.js)最多可读 10,000 行 / 10 MB,仅用于在拒绝前报出真实行数。
+export const PROFILE_BATCH_ROWS = 500;
+export const PROFILE_BATCH_BYTES = 2 * 1024 * 1024;
+const MAX_REPORTED_ISSUES = 5;
+const mib = bytes => (bytes / 1024 / 1024).toFixed(bytes < 1024 * 1024 ? 2 : 1) + ' MiB';
+
+// 一次性收集的行级问题:error.issues = [{ row, message }](row 为表格物理行号)。
+export function profileBatchIssueError(issues) {
+  const shown = issues.slice(0, MAX_REPORTED_ISSUES).map(issue => '资料第 ' + issue.row + ' 行：' + issue.message);
+  const more = issues.length > shown.length ? '\n……另有 ' + (issues.length - shown.length) + ' 处问题,请下载问题清单逐行修改。' : '';
+  return Object.assign(new Error('共 ' + issues.length + ' 行资料有问题:\n' + shown.join('\n') + more), { code: 'PROFILE_ROWS_INVALID', issues });
+}
+// 问题清单 CSV(UTF-8 带 BOM,Excel 可直接打开)。
+export function profileIssuesCsv(issues) {
+  const cell = value => '"' + String(value).replaceAll('"', '""') + '"';
+  return '\uFEFF' + ['表格行号,问题', ...issues.map(issue => issue.row + ',' + cell(issue.message))].join('\r\n') + '\r\n';
+}
+// 空白模板:只含表头,避免误把示例行当真实会员导入。editing=true 时带编辑所需的会员编号与档案版本列。
+export function profileBatchTemplate({ editing = false } = {}) {
+  const header = ['姓名', '电话', '备注', '标签', ...(editing ? ['会员编号', '档案版本'] : [])];
+  return { name: editing ? '会员资料编辑模板.csv' : '会员资料新增模板.csv', type: 'text/csv;charset=utf-8', content: '\uFEFF' + header.join(',') + '\r\n' };
+}
+// 预检通过后给界面展示的前若干行(默认 20 行),标明新增/编辑。
+export function profilePreviewRows(preview, limit = 20) {
+  return preview.rows.slice(0, limit).map((row, index) => ({ row: preview.rowNumbers?.[index] ?? index + 1,
+    action: row.type === 'member.update' ? '编辑' : '新增', name: row.data.name, phone: row.data.phone ?? '',
+    tags: (row.data.tags ?? []).join('|'), notes: row.data.notes ?? '' }));
+}
+
 export function profileBatchRows(headers, rows, rowNumbers = []) {
-  if (!rows.length || rows.length > 500) throw new Error('资料文件须包含 1–500 行');
+  if (!rows.length) throw new Error('资料文件没有数据行');
+  if (rows.length > PROFILE_BATCH_ROWS) {
+    throw Object.assign(new Error('资料表格有 ' + rows.length.toLocaleString() + ' 行,单个批次最多 ' + PROFILE_BATCH_ROWS + ' 行(服务端限制)。请拆分为 ' + Math.ceil(rows.length / PROFILE_BATCH_ROWS) + ' 个文件,逐个捕获并执行。'),
+      { code: 'PROFILE_ROWS_LIMIT', rows: rows.length, files: Math.ceil(rows.length / PROFILE_BATCH_ROWS) });
+  }
   const map = {}, seen = new Set();
   for (const [index, raw] of headers.entries()) {
     const header = String(raw ?? '').trim().toLowerCase();
@@ -17,7 +51,8 @@ export function profileBatchRows(headers, rows, rowNumbers = []) {
     map[key] = index;
   }
   if (map.name === undefined || (map.id === undefined) !== (map.version === undefined)) throw new Error('须有姓名表头。编辑需要同时提供会员编号和档案版本。');
-  return rows.map((row, index) => {
+  const issues = [];
+  const result = rows.map((row, index) => {
     try {
       if (row.some((value, column) => column >= headers.length && String(value ?? '').trim())) throw new Error('表头之外有额外数据');
       const text = name => String(row[map[name]] ?? '').trim(), memberId = text('id'), version = text('version');
@@ -28,13 +63,19 @@ export function profileBatchRows(headers, rows, rowNumbers = []) {
       const data = memberInput({ name: text('name'), phone: text('phone'), notes: text('notes'), tags: text('tags').split('|').map(tag => tag.trim()).filter(Boolean),
         ...(memberId ? { expectedVersion: version } : {}) }, { update: Boolean(memberId) });
       return { type: memberId ? 'member.update' : 'member.create', ...(memberId ? { memberId } : {}), data: { ...data, ...(memberId ? { expectedVersion: version } : {}) } };
-    } catch (cause) { throw new Error('资料第 ' + (rowNumbers[index] ?? index + 1) + ' 行：' + cause.message); }
+    } catch (cause) { issues.push({ row: rowNumbers[index] ?? index + 1, message: cause.message }); return null; }
   });
+  if (issues.length) throw profileBatchIssueError(issues);
+  return result;
 }
 
-export async function readProfileBatch(file, { signal } = {}) {
-  if (!file?.size || file.size > 2 * 1024 * 1024) throw new Error('资料表格须小于 2 MiB');
+// onStage('reading' | 'parsing' | 'checking') 让界面显示当前阶段;signal 可随时取消。
+export async function readProfileBatch(file, { signal, onStage = () => {} } = {}) {
+  if (!file?.size) throw new Error('资料表格为空');
+  if (file.size > PROFILE_BATCH_BYTES) throw new Error('资料表格 ' + mib(file.size) + ',超过单批 ' + mib(PROFILE_BATCH_BYTES) + ' 上限。请按每批最多 ' + PROFILE_BATCH_ROWS + ' 行拆分文件。');
+  onStage('parsing');
   const raw = await parseUploadedFile(file, { signal });
+  onStage('checking');
   const header = raw.slice(0, 5).findIndex(row => row.some(value => columns.name.includes(String(value ?? '').trim().toLowerCase())));
   if (header < 0) throw new Error('请在前 5 行设置姓名表头');
   const dataRows = [], rowNumbers = [];

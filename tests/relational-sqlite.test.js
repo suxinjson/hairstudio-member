@@ -270,12 +270,15 @@ test('SQLite configuration, captured service prices and split payments survive r
   const member = await f.db.createMember({ name: '成交明细' }, { id: randomUUID(), ledgerEpoch, storeId: storeId });
   const request = { id: randomUUID(), ledgerEpoch, type: 'recharge', memberId: member.id, expectedAccountVersion: '0', actualPayCents: '10000', giftCents: '1000', configurationVersion: '1', planId: 'plan', payments: [{ method: '现金', amountCents: '9000' }, { method: '微信', amountCents: '1000' }] };
   const receipt = await f.db.executeCommand(request);
-  await f.db.executeCommand({ id: randomUUID(), ledgerEpoch, type: 'consume', memberId: member.id, expectedAccountVersion: '1', amountCents: '2020', configurationVersion: '1', items: [{ serviceId: 'cut', name: '剪发', quantity: 2, unitPriceCents: '1010' }] });
+  await f.db.executeCommand({ id: randomUUID(), ledgerEpoch, type: 'consume', memberId: member.id, expectedAccountVersion: '1', amountCents: '2020', itemsSummary: '自定义消费', remark: '靠窗座位', configurationVersion: '1', items: [{ serviceId: 'cut', name: '剪发', quantity: 2, unitPriceCents: '1010' }] });
   await f.db.updateConfiguration({ ...configuration(), expectedVersion: '1', services: [], rechargePlans: [], rechargeSettings: { giftEnabled: false, giftRateBasisPoints: 0 } }, { id: randomUUID(), ledgerEpoch, storeId: storeId });
   assert.deepEqual(await f.db.executeCommand(request), receipt); await f.reopen();
   const entries = (await f.db.listLedger()).items;
   assert.deepEqual(entries.find(row => row.id === request.id).payments, request.payments);
-  assert.equal(entries.find(row => row.type === 'consume').items[0].unitPriceCents, '1010');
+  const spent = entries.find(row => row.type === 'consume');
+  assert.equal(spent.items[0].unitPriceCents, '1010');
+  assert.equal(spent.itemsSummary, '剪发 ×2');
+  for (const search of ['剪发', '靠窗']) assert.deepEqual((await f.db.listLedger({ search })).items.map(row => row.id), [spent.id]);
   for (const table of ['consumption_items', 'payment_records', 'recharge_details']) { assert.throws(() => f.driver.run('DELETE FROM ' + table), /immutable/); }
   await assert.rejects(recharge(f.db, member.id), { code: 'GIFT_DISABLED' });
   f.role('clerk'); await assert.rejects(f.db.updateConfiguration({ ...configuration(), expectedVersion: '2' }, { id: randomUUID(), ledgerEpoch, storeId: storeId }), { status: 403 });

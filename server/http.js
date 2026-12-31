@@ -74,7 +74,11 @@ export function createApi({ service, pool, production = false, allowedOrigins = 
       const heavy = /^POST \/api\/v2\/import\/openings(?:\/preview)?$/.test(route) || /^(GET \/api\/v2\/backup(?:\/archive)?|POST \/api\/v2\/backup\/(?:archive\/)?restore(?:\/preview)?)$/.test(route);
       const batchSteps = /^POST \/api\/v2\/batches\/[a-zA-Z0-9-]{16,80}\/steps$/.test(route);
       const exportDownload = /^GET \/api\/v2\/exports\/ledger\/[0-9a-f-]{36}\/file$/.test(route);
-      release = guard.enter(heavy || route === 'POST /api/v2/batches' || route === 'GET /api/v2/sync/snapshot' ? 'account' : batchSteps ? 'batch-steps' : exportDownload ? 'export-download' : null, 2);
+      // Global capacity is reserved before authentication. The per-store cap on
+      // heavy work is applied once the caller is known, so one store's backup
+      // or import cannot block every other store.
+      release = guard.enter();
+      const scope = heavy || route === 'POST /api/v2/batches' || route === 'GET /api/v2/sync/snapshot' ? 'account' : batchSteps ? 'batch-steps' : exportDownload ? 'export-download' : null;
       guard.take('ip:' + ip, 180);
       const origin = request.headers.origin;
       if (origin && !origins.has(origin)) throw new ApiError(403, '此客户端来源未获允许');
@@ -160,6 +164,10 @@ export function createApi({ service, pool, production = false, allowedOrigins = 
       }
       const accessToken = /^Bearer ([a-zA-Z0-9_-]+)$/.exec(request.headers.authorization || '')?.[1];
       const identity = await service.authenticate(accessToken);
+      if (scope) {
+        const outer = release, scoped = guard.enterScope(scope + ':' + identity.store_id, 2);
+        release = () => { scoped(); outer(); };
+      }
       guard.take('session:' + identity.sessionId, 120);
       if (request.method !== 'GET') guard.take('write:' + identity.id, 30);
       if (path.startsWith('/api/v2/')) {
@@ -168,6 +176,7 @@ export function createApi({ service, pool, production = false, allowedOrigins = 
         return send(result.status, result.value);
       }
       if (route === 'POST /api/v1/auth/logout') { await service.logout(identity); return send(200, { success: true }); }
+      if (route === 'POST /api/v1/auth/logout-all') { guard.take('admin:' + identity.id, 10); return send(200, await service.logoutAll(identity)); }
       if (route === 'GET /api/v1/device/authorization') return send(200, await service.deviceAuthorization(identity));
       if (route === 'GET /api/v1/devices') return send(200, await service.devices(identity));
       if (route === 'GET /api/v1/store/profile') return send(200, await service.storeProfile(identity));
@@ -230,14 +239,19 @@ export function createApi({ service, pool, production = false, allowedOrigins = 
       }
       throw new ApiError(404, '接口不存在');
     } catch (error) {
-      errorCode = error.status ? error.code : 'REQUEST_FAILED';
+      // Only ApiError-style failures carry text written for clients. Anything
+      // else (driver, runtime or constraint errors) gets a fixed message so
+      // internals such as property names or constraint names never leak.
+      const expected = Boolean(error.status);
+      errorCode = expected ? error.code : 'REQUEST_FAILED';
       if (response.headersSent) return response.destroy();
       const status = error.status || (error.code === '23505' ? 409 : error instanceof TypeError || error instanceof SyntaxError ? 400 : 500);
       voiceTrace?.reject(error, status);
-      if (status === 500 && !voiceTrace) console.error('API 请求失败:', requestId, error.code || 'INTERNAL_ERROR');
+      if (!expected && !voiceTrace) console.error('API 请求失败:', requestId, error.name, error.code || 'INTERNAL_ERROR');
       if (status === 429 || status === 503) response.setHeader('Retry-After', status === 429 ? '60' : '5');
       if (!request.complete || status === 413) response.setHeader('Connection', 'close');
-      send(status, { error: status === 500 ? '服务暂时不可用，请稍后重试' : error.message, code: error.status ? error.code : 'REQUEST_FAILED' });
+      const message = expected ? error.message : status === 409 ? '数据已存在或已被修改，请刷新后重试' : status === 400 ? '请求参数无效' : '服务暂时不可用，请稍后重试';
+      send(status, { error: message, code: expected ? error.code : 'REQUEST_FAILED' });
     } finally {
       workDone = true;
       if (responseDone) release();
