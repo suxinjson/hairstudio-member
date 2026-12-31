@@ -42,7 +42,7 @@
     "xlsx": "file:vendor/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.0.0",
+    "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-vue": "^5.2.1",
     "csv-parse": "^7.0.3",
     "jsdom": "^26.1.0",
