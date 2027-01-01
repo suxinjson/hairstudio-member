@@ -12,6 +12,6 @@
     "xlsx": "file:../vendor/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.5.14"
+    "@electric-sql/pglite": "^0.6.4"
   }
 }
