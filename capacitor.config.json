@@ -1,6 +1,6 @@
 {
   "appId": "com.hairstudio.memberapp",
-  "appName": "会员管家",
+  "appName": "笑脸会员",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"

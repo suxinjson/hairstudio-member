@@ -173,8 +173,10 @@
     <!-- ======================================================== -->
     <!-- 会员详情卡片抽屉 (MemberDetailDrawer)                     -->
     <!-- ======================================================== -->
-    <div v-if="detail" class="app-modal-backdrop fixed inset-0 bg-black/60 z-40 flex flex-col justify-end animate-fade-in backdrop-blur-xs" @click.self="closeDetail">
+    <ModalTransition>
+    <div v-if="detail" :class="{ 'detail-covered': sale || editor }" class="app-modal-backdrop member-detail-backdrop fixed inset-0 bg-black/60 z-40 flex flex-col justify-end animate-fade-in backdrop-blur-xs" @click.self="closeDetail">
       <div class="app-modal-surface member-detail-sheet bg-white rounded-t-[32px] max-h-[92vh] flex flex-col animate-slide-up shadow-2xl max-w-lg mx-auto w-full" role="dialog" aria-modal="true" aria-labelledby="member-detail-title">
+        <SheetHandle @dismiss="closeDetail" />
         <header class="member-detail-heading">
           <span class="detail-avatar" aria-hidden="true">{{ avatarInitial(detail.name) }}</span>
           <div class="member-detail-identity">
@@ -335,10 +337,12 @@
         </div>
       </div>
     </div>
+    </ModalTransition>
 
     <!-- ======================================================== -->
     <!-- 交易抽屉 (RelationalSale: 扣款 / 充值 / 冲正)            -->
     <!-- ======================================================== -->
+    <ModalTransition>
     <RelationalSale
       v-if="sale"
       ref="saleForm"
@@ -352,12 +356,15 @@
       @done="settled"
       @manage-services="handleManageServices"
     />
+    </ModalTransition>
 
     <!-- ======================================================== -->
     <!-- 新增 / 编辑会员表单抽屉                                  -->
     <!-- ======================================================== -->
+    <ModalTransition>
     <div v-if="editor" class="app-modal-backdrop fixed inset-0 bg-black/60 z-50 flex flex-col justify-end animate-fade-in backdrop-blur-xs" @click.self="requestCloseEditor">
       <form class="profile-sheet book-panel book-stack app-modal-surface animate-slide-up bg-white rounded-t-[28px] max-w-lg mx-auto w-full" role="dialog" aria-modal="true" aria-labelledby="member-editor-title" novalidate @submit.prevent="saveProfile" @keydown.enter="editorEnter">
+        <SheetHandle :disabled="profileBusy" @dismiss="requestCloseEditor" />
         <div class="profile-header flex items-center justify-between border-b border-slate-100">
           <h3 id="member-editor-title" class="text-base font-extrabold text-slate-900 m-0">{{ editor.memberId ? '编辑会员档案' : '新增会员 · 初始余额为零' }}</h3>
           <button type="button" aria-label="关闭" :disabled="profileBusy" class="sheet-close" @click="requestCloseEditor"><X :size="20" aria-hidden="true" /></button>
@@ -413,6 +420,7 @@
         </div>
       </form>
     </div>
+    </ModalTransition>
 
     <!-- 应用内二次确认（归档不可恢复、放弃未保存的修改） -->
     <ConfirmModal :modal="confirmation.modal.value" @accept="confirmation.accept" @cancel="confirmation.cancel" />
@@ -420,6 +428,8 @@
 </template>
 
 <script setup>
+import SheetHandle from './SheetHandle.vue';
+import ModalTransition from './ModalTransition.vue';
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue';
 import { ArrowUpDown, Download, Keyboard, Printer, ReceiptText, TriangleAlert, UsersRound, Wallet, X, PencilLine } from 'lucide-vue-next';
 import { consumptionLabel, formatBusinessTime, formatSignedYuan, BUSINESS_OFFSET, displayAbsoluteCents, displayCents, formatBusinessStamp, formatYuan, formatYuanAbs } from '../relational-presentation.js';

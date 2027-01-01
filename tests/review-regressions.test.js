@@ -457,6 +457,7 @@ test('read-only accounts have no create action and unavailable ledger permission
 
 test('nested modal Escape closes one layer and restores background focus and scroll only at the end', async () => {
   const originalOverflow = document.body.style.overflow;
+  const viewportOverflow = document.documentElement.style.overflowY;
   installNativeFixture(['core', 'members', 'cashier']);
   await ui.mount(NativeCashier); await until(() => shown(member().name));
   ui.button(member().name).click(); await until(() => document.querySelector('.member-detail-sheet'));
@@ -467,12 +468,14 @@ test('nested modal Escape closes one layer and restores background focus and scr
   const escape = () => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   escape(); await until(() => !document.querySelector('.feedback-dialog'));
   assert.ok(document.querySelector('.recharge-sheet'));
-  assert.equal(document.body.style.overflow, 'hidden');
+  assert.equal(document.documentElement.style.overflowY, 'hidden');
+  assert.equal(document.body.style.overflow, originalOverflow, 'body must not become a scroll container for the sticky shop header');
   escape(); await until(() => !document.querySelector('.recharge-sheet'));
   assert.ok(document.querySelector('.member-detail-sheet'));
   escape(); await until(() => !document.querySelector('.member-detail-sheet'));
   await until(() => !document.querySelector('.app-header').hasAttribute('inert'));
   assert.equal(document.body.style.overflow, originalOverflow);
+  assert.equal(document.documentElement.style.overflowY, viewportOverflow);
 });
 
 test('invalid custom ledger dates produce visible feedback without querying a wrong period', async () => {

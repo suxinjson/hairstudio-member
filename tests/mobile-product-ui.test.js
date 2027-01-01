@@ -108,7 +108,8 @@ test('手机收银抽屉共用手柄和关闭入口，切换弹层不提交账�
   const sheet = selector => {
     const surface = document.querySelector('.app-modal-backdrop.justify-end > ' + selector);
     assert.ok(surface && !surface.closest('[inert]'), selector);
-    assert.equal(surface.querySelector('.h-1.rounded-full'), null, '手柄由抽屉样式统一绘制');
+    assert.equal(surface.querySelector('.h-1.rounded-full'), null);
+    assert.equal(surface.querySelectorAll(':scope > button.sheet-handle[type=button]').length, 1);
     assert.equal(surface.querySelectorAll('button.sheet-close[aria-label]').length, 1);
     return surface;
   };
@@ -128,6 +129,72 @@ test('手机收银抽屉共用手柄和关闭入口，切换弹层不提交账�
     await tap('.sheet-close');
     assert.equal(document.querySelector('.app-modal-backdrop'), null);
   }
+  assert.equal(f.writes.length, 0);
+});
+
+test('手柄上拖展开，下拖直接关闭，误拖和取消手势不关闭也不提交', async () => {
+  const f = fixture(); await ui.mount(Cashier); await settle();
+  const tap = async selector => { document.querySelector(selector).click(); await settle(); };
+  const drag = async (selector, distance, canceled = false) => {
+    const handle = document.querySelector(selector + ' > .sheet-handle');
+    handle.setPointerCapture = () => {};
+    const send = (type, y) => handle.dispatchEvent(Object.assign(new window.Event(type, { bubbles: true }),
+      { pointerId: 1, isPrimary: true, button: 0, clientY: y }));
+    send('pointerdown', 100); send('pointermove', 100 + distance);
+    send(canceled ? 'pointercancel' : 'pointerup', 100 + distance);
+    if (!canceled) handle.dispatchEvent(new window.MouseEvent('click', { detail: 1, bubbles: true }));
+    await settle();
+  };
+  await tap('.customer-open');
+  const detail = document.querySelector('.member-detail-sheet');
+  await drag('.member-detail-sheet', 15);
+  assert.equal(detail.hasAttribute('data-expanded'), false);
+  await drag('.member-detail-sheet', -50);
+  assert.ok(detail.hasAttribute('data-expanded'));
+  await drag('.member-detail-sheet', 110, true);
+  assert.equal(detail.style.transform, '');
+  assert.ok(detail.isConnected);
+  await tap('.detail-consume');
+  await tap('.service-preset');
+  await tap('.consume-review');
+  await drag('.sale-review', 100);
+  assert.equal(document.querySelector('.sale-review'), null);
+  await drag('.consume-sheet', 100);
+  assert.ok(document.querySelector('.consume-sheet .service-preset[aria-pressed="true"]'));
+  assert.ok(has('已填写的内容还没有提交'));
+  await tap('.consume-sheet .sheet-close');
+  await drag('.member-detail-sheet', 100);
+  assert.equal(document.querySelector('.app-modal-backdrop'), null);
+  assert.equal(f.writes.length, 0);
+});
+
+test('关闭动画期间连续按 Android 返回只收起一层，动画中断也解锁背景', async t => {
+  const f = fixture();
+  await ui.mount(Cashier); await settle();
+  document.querySelector('.customer-open').click(); await settle();
+  document.querySelector('.detail-recharge').click(); await settle();
+  const sheet = document.querySelector('.recharge-sheet');
+  const layer = sheet.closest('.app-modal-backdrop');
+  const originalMedia = window.matchMedia;
+  window.matchMedia = () => ({ matches: true });
+  t.after(() => { if (originalMedia) window.matchMedia = originalMedia; else delete window.matchMedia; });
+  let stop;
+  const finished = new Promise((_, reject) => { stop = reject; });
+  layer.getClientRects = () => [layer.getBoundingClientRect()];
+  layer.animate = () => ({ finished });
+  sheet.animate = () => ({});
+  const back = f.listeners.get('backButton');
+  await back(); await settle();
+  assert.ok(layer.isConnected && layer.hasAttribute('inert'));
+  await back(); await settle();
+  assert.ok(document.querySelector('.member-detail-sheet'));
+  assert.equal(document.documentElement.style.overflowY, 'hidden');
+  stop(new Error('animation canceled')); await settle();
+  assert.equal(layer.isConnected, false);
+  assert.ok(!document.querySelector('.member-detail-sheet').closest('[inert]'));
+  await back(); await settle();
+  assert.equal(document.querySelector('.app-modal-backdrop'), null);
+  assert.equal(document.querySelector('.app-header').hasAttribute('inert'), false);
   assert.equal(f.writes.length, 0);
 });
 

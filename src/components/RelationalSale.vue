@@ -1,5 +1,5 @@
 <template>
-  <div class="app-modal-backdrop fixed inset-0 bg-black/60 z-50 flex flex-col justify-end animate-fade-in backdrop-blur-xs" @click.self="onBackdropClick">
+  <div :class="{ 'review-open': preview }" class="app-modal-backdrop fixed inset-0 bg-black/60 z-50 flex flex-col justify-end animate-fade-in backdrop-blur-xs" @click.self="onBackdropClick">
     <!-- ======================================================== -->
     <!-- 1. 消费扣款抽屉 (ConsumeModal 经典复刻)                   -->
     <!-- ======================================================== -->
@@ -12,134 +12,137 @@
       aria-labelledby="consume-sheet-title"
       @submit.prevent="review"
     >
-      <header class="consume-header flex items-center justify-between px-4 py-2 border-b border-slate-100 shrink-0">
-        <div class="consume-header-copy min-w-0">
-          <h2 id="consume-sheet-title" class="modal-title text-base sm:text-lg font-black text-slate-900 flex items-center gap-1.5 m-0 truncate">
-            <span>消费扣款</span>
-            <span class="text-amber-800">· {{ currentMember.name }}</span>
-          </h2>
-          <p class="text-xs text-slate-500 font-medium mt-0.5 m-0">
-            {{ BigInt(currentMember.balanceCents) < 0n ? '当前欠款' : '可用余额' }}
-            <strong :class="BigInt(currentMember.balanceCents) < 0n ? 'text-rose-600' : 'text-slate-900'">{{ formatYuanAbs(currentMember.balanceCents) }}</strong>
-            {{ currentMember.phone ? ' · 手机尾号 ' + currentMember.phone.slice(-4) : ' · 未留手机号' }}
+      <SheetHandle :disabled="busy" @dismiss="onBackdropClick" />
+      <div class="sale-scroll">
+        <header class="consume-header flex items-center justify-between px-4 py-2 border-b border-slate-100 shrink-0">
+          <div class="consume-header-copy min-w-0">
+            <h2 id="consume-sheet-title" class="modal-title text-base sm:text-lg font-black text-slate-900 flex items-center gap-1.5 m-0 truncate">
+              <span>消费扣款</span>
+              <span class="text-amber-800">· {{ currentMember.name }}</span>
+            </h2>
+            <p class="text-xs text-slate-500 font-medium mt-0.5 m-0">
+              {{ BigInt(currentMember.balanceCents) < 0n ? '当前欠款' : '可用余额' }}
+              <strong :class="BigInt(currentMember.balanceCents) < 0n ? 'text-rose-600' : 'text-slate-900'">{{ formatYuanAbs(currentMember.balanceCents) }}</strong>
+              {{ currentMember.phone ? ' · 手机尾号 ' + currentMember.phone.slice(-4) : ' · 未留手机号' }}
+            </p>
+          </div>
+          <button type="button" :disabled="busy" @click="requestClose" class="sheet-close" aria-label="关闭消费扣款"><X :size="20" aria-hidden="true" /></button>
+        </header>
+
+        <p v-if="error" class="mx-3.5 mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold" role="alert">{{ error }}</p>
+        <p v-if="discardHint" class="mx-3.5 mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold" role="status">{{ discardHint }}</p>
+
+        <!-- 醒目金额面板 -->
+        <div class="consume-amount-panel mx-3.5 my-2 p-3 rounded-2xl bg-slate-50 border border-slate-200" :class="{ 'bg-rose-50 border-rose-200 text-rose-900': isConsumeDebt }">
+          <div class="flex items-center justify-between text-xs font-bold text-slate-500 mb-0.5">
+            <span>{{ selectedItems.length ? '已选 ' + totalQuantity + ' 次 · 合计' : '本次扣款金额' }}</span>
+            <button v-if="selectedItems.length" type="button" @click="useManualAmount" class="text-emerald-800" aria-label="清空项目并改为手输金额">清空并手输</button>
+            <button v-else-if="textEditing || pickingServices" type="button" @click="startManualInput" class="text-emerald-800" :aria-label="pickingServices ? '手输金额' : '返回数字键盘修改金额'">{{ pickingServices ? '手输金额' : '改金额' }}</button>
+            <button v-else-if="!amountInputVisible && services.length" type="button" class="text-emerald-800" @click="manualEntry = false">收起键盘</button>
+            <button v-else-if="amountInputVisible" type="button" class="toggle-keypad" :aria-expanded="keypadExpanded" @click="keypadExpanded = !keypadExpanded">
+              {{ keypadExpanded ? '收起数字键盘' : '显示数字键盘' }}
+            </button>
+          </div>
+          <div class="text-3xl sm:text-4xl font-black tracking-tight my-0.5 flex items-baseline gap-1" :class="isConsumeDebt ? 'text-rose-600' : 'text-slate-900'">
+            <span class="text-xl sm:text-2xl text-amber-700">¥</span>
+            <span v-if="selectedItems.length" class="consume-amount-display">{{ form.pay || '0.00' }}</span>
+            <button v-else-if="!amountInputVisible" type="button" class="consume-amount-display" aria-label="编辑扣款金额" @click="startManualInput">{{ form.pay || '0.00' }}</button>
+            <!-- 电脑（鼠标键盘）下直接显示并聚焦；手机仍用屏幕小键盘，仅在矮屏横放时显示（见 mobile-workspace.css） -->
+            <input
+              class="consume-amount-input"
+              :class="{ 'consume-amount-input-visible': amountInputVisible && !selectedItems.length }"
+              :value="form.pay"
+              inputmode="decimal"
+              autocomplete="off"
+              aria-label="扣款金额"
+              :aria-invalid="invalidAmount"
+              :aria-describedby="invalidAmount ? 'consume-amount-error' : undefined"
+              placeholder="0.00"
+              :data-initial-focus="amountInputVisible && !selectedItems.length ? true : null"
+              :readonly="selectedItems.length > 0"
+              @input="onAmountInput"
+              @keydown.enter.prevent="review"
+            />
+          </div>
+          <button v-if="selectedItems.length" type="button" class="picked-summary" aria-label="查看已选服务并调整数量" @click="showSelected">
+            <span>{{ selectedSummary }}</span><span>调整数量 ›</span>
+          </button>
+          <p v-else-if="pickingServices && !form.pay" class="service-instruction">点选下方服务，金额会自动合计</p>
+          <p v-if="invalidAmount" id="consume-amount-error" role="alert" class="text-xs font-bold text-rose-700 mt-1">扣款金额格式有误。请用数字和小数点输入，最多两位小数，含小数点不超过 12 位。</p>
+          <div v-if="isConsumeDebt" class="text-xs font-bold text-rose-700 mt-1 flex items-center gap-1">
+            <TriangleAlert :size="14" aria-hidden="true" />
+            <span>余额不足以扣除，将产生欠款记录</span>
+          </div>
+        </div>
+
+        <!-- 可滚动区域：常用项目与备注 -->
+        <div class="consume-content flex-1 overflow-y-auto px-3.5 space-y-2.5">
+          <p v-if="currentMember.notes" class="p-2 bg-amber-50 rounded-xl border border-amber-200 text-amber-950 text-xs font-bold leading-relaxed break-words m-0">
+            {{ memberNotesLabel }}：{{ currentMember.notes }}
           </p>
-        </div>
-        <button type="button" :disabled="busy" @click="requestClose" class="sheet-close" aria-label="关闭消费扣款"><X :size="20" aria-hidden="true" /></button>
-      </header>
 
-      <p v-if="error" class="mx-3.5 mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold" role="alert">{{ error }}</p>
-      <p v-if="discardHint" class="mx-3.5 mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold" role="status">{{ discardHint }}</p>
-
-      <!-- 醒目金额面板 -->
-      <div class="consume-amount-panel mx-3.5 my-2 p-3 rounded-2xl bg-slate-50 border border-slate-200" :class="{ 'bg-rose-50 border-rose-200 text-rose-900': isConsumeDebt }">
-        <div class="flex items-center justify-between text-xs font-bold text-slate-500 mb-0.5">
-          <span>{{ selectedItems.length ? '已选 ' + totalQuantity + ' 次 · 合计' : '本次扣款金额' }}</span>
-          <button v-if="selectedItems.length" type="button" @click="useManualAmount" class="text-emerald-800" aria-label="清空项目并改为手输金额">清空并手输</button>
-          <button v-else-if="textEditing || pickingServices" type="button" @click="startManualInput" class="text-emerald-800" :aria-label="pickingServices ? '手输金额' : '返回数字键盘修改金额'">{{ pickingServices ? '手输金额' : '改金额' }}</button>
-          <button v-else-if="!amountInputVisible && services.length" type="button" class="text-emerald-800" @click="manualEntry = false">收起键盘</button>
-          <button v-else-if="amountInputVisible" type="button" class="toggle-keypad" :aria-expanded="keypadExpanded" @click="keypadExpanded = !keypadExpanded">
-            {{ keypadExpanded ? '收起数字键盘' : '显示数字键盘' }}
-          </button>
-        </div>
-        <div class="text-3xl sm:text-4xl font-black tracking-tight my-0.5 flex items-baseline gap-1" :class="isConsumeDebt ? 'text-rose-600' : 'text-slate-900'">
-          <span class="text-xl sm:text-2xl text-amber-700">¥</span>
-          <span v-if="selectedItems.length" class="consume-amount-display">{{ form.pay || '0.00' }}</span>
-          <button v-else-if="!amountInputVisible" type="button" class="consume-amount-display" aria-label="编辑扣款金额" @click="startManualInput">{{ form.pay || '0.00' }}</button>
-          <!-- 电脑（鼠标键盘）下直接显示并聚焦；手机仍用屏幕小键盘，仅在矮屏横放时显示（见 mobile-workspace.css） -->
-          <input
-            class="consume-amount-input"
-            :class="{ 'consume-amount-input-visible': amountInputVisible && !selectedItems.length }"
-            :value="form.pay"
-            inputmode="decimal"
-            autocomplete="off"
-            aria-label="扣款金额"
-            :aria-invalid="invalidAmount"
-            :aria-describedby="invalidAmount ? 'consume-amount-error' : undefined"
-            placeholder="0.00"
-            :data-initial-focus="amountInputVisible && !selectedItems.length ? true : null"
-            :readonly="selectedItems.length > 0"
-            @input="onAmountInput"
-            @keydown.enter.prevent="review"
-          />
-        </div>
-        <button v-if="selectedItems.length" type="button" class="picked-summary" aria-label="查看已选服务并调整数量" @click="showSelected">
-          <span>{{ selectedSummary }}</span><span>调整数量 ›</span>
-        </button>
-        <p v-else-if="pickingServices && !form.pay" class="service-instruction">点选下方服务，金额会自动合计</p>
-        <p v-if="invalidAmount" id="consume-amount-error" role="alert" class="text-xs font-bold text-rose-700 mt-1">扣款金额格式有误。请用数字和小数点输入，最多两位小数，含小数点不超过 12 位。</p>
-        <div v-if="isConsumeDebt" class="text-xs font-bold text-rose-700 mt-1 flex items-center gap-1">
-          <TriangleAlert :size="14" aria-hidden="true" />
-          <span>余额不足以扣除，将产生欠款记录</span>
-        </div>
-      </div>
-
-      <!-- 可滚动区域：常用项目与备注 -->
-      <div class="consume-content flex-1 overflow-y-auto px-3.5 space-y-2.5">
-        <p v-if="currentMember.notes" class="p-2 bg-amber-50 rounded-xl border border-amber-200 text-amber-950 text-xs font-bold leading-relaxed break-words m-0">
-          {{ memberNotesLabel }}：{{ currentMember.notes }}
-        </p>
-
-        <!-- 常用项目快捷选择 -->
-        <div v-if="services.length || canManageServices" class="service-picker space-y-1">
-          <div class="flex items-center justify-between text-xs font-bold text-slate-600">
-            <span>常用项目</span>
-            <small v-if="selectedItems.length">再次点选可增加次数</small>
-            <button
-              type="button"
-              v-if="canManageServices && !isDirty"
-              class="manage-services-btn"
-              @click="$emit('manage-services')"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 1v6m0 6v6m6-15-3 3m-6 6-3 3m12 0-3-3m-6-6-3-3"/></svg>
-              管理服务
-            </button>
-          </div>
-          <input v-if="services.length > servicePageSize" v-model="serviceQuery" type="search" class="service-search"
-            placeholder="按名称查找服务" aria-label="查找服务项目" maxlength="128"
-            @focus="textEditing = true; centerOnFocus($event)" @keydown.enter.prevent="$event.target.blur()" />
-          <p v-if="!services.length" class="service-tip">添加服务后可直接点选扣款。</p>
-          <p v-else-if="!filteredServices.length" class="service-tip" role="status">没有匹配的服务，请更换关键词。</p>
-          <div class="service-presets">
-            <button
-              v-for="item in visibleServices"
-              :key="item.id"
-              type="button"
-              class="service-preset p-2 rounded-xl border text-left btn-press"
-              :class="{ 'service-wide': item.wide }"
-              :aria-pressed="quantities.has(item.id)"
-              :aria-label="item.name + '，' + item.price + (quantities.has(item.id) ? '，已选' + quantities.get(item.id) + '次' : '')"
-              @click="applyServicePreset(item)"
-            >
-              <div class="service-preset-name text-xs font-bold leading-tight">{{ item.name }}</div>
-              <div class="service-preset-price text-xs font-black tabular-nums">{{ item.price }}<span v-if="quantities.has(item.id)"> ×{{ quantities.get(item.id) }}</span></div>
-            </button>
-          </div>
-          <button v-if="visibleServices.length < filteredServices.length" class="service-more" type="button" @click="serviceLimit += servicePageSize">
-            更多服务（还有 {{ filteredServices.length - visibleServices.length }} 项）
-          </button>
-        </div>
-
-        <ul v-if="selectedItems.length" ref="selectedList" class="sale-items" aria-label="已选服务项目">
-          <li v-for="item in selectedItems" :key="item.serviceId">
-            <span>{{ item.name }} <small>{{ formatYuan(item.unitPriceCents) }}</small></span>
-            <div class="sale-item-quantity">
-              <button type="button" :aria-label="`减少${item.name}`" @click="changeQuantity(item, -1)">−</button>
-              <span>{{ item.quantity }}</span>
-              <button type="button" :disabled="item.quantity >= 9999" :aria-label="`增加${item.name}`" @click="changeQuantity(item, 1)">＋</button>
+          <!-- 常用项目快捷选择 -->
+          <div v-if="services.length || canManageServices" class="service-picker space-y-1">
+            <div class="flex items-center justify-between text-xs font-bold text-slate-600">
+              <span>常用项目</span>
+              <small v-if="selectedItems.length">再次点选可增加次数</small>
+              <button
+                type="button"
+                v-if="canManageServices && !isDirty"
+                class="manage-services-btn"
+                @click="$emit('manage-services')"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 1v6m0 6v6m6-15-3 3m-6 6-3 3m12 0-3-3m-6-6-3-3"/></svg>
+                管理服务
+              </button>
             </div>
-          </li>
-        </ul>
-        <label class="block space-y-1">
-          <span class="text-xs font-bold text-slate-600">补充说明（选填）</span>
-          <input
-            v-model.trim="form.note"
-            type="text"
-            maxlength="512"
-            placeholder="补充服务要求，不影响项目金额"
-            @focus="textEditing = true; centerOnFocus($event)"
-            class="w-full h-10 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 focus:bg-white focus:border-emerald-600 outline-none"
-          />
-        </label>
+            <input v-if="services.length > servicePageSize" v-model="serviceQuery" type="search" class="service-search"
+              placeholder="按名称查找服务" aria-label="查找服务项目" maxlength="128"
+              @focus="textEditing = true; centerOnFocus($event)" @keydown.enter.prevent="$event.target.blur()" />
+            <p v-if="!services.length" class="service-tip">添加服务后可直接点选扣款。</p>
+            <p v-else-if="!filteredServices.length" class="service-tip" role="status">没有匹配的服务，请更换关键词。</p>
+            <div class="service-presets">
+              <button
+                v-for="item in visibleServices"
+                :key="item.id"
+                type="button"
+                class="service-preset p-2 rounded-xl border text-left btn-press"
+                :class="{ 'service-wide': item.wide }"
+                :aria-pressed="quantities.has(item.id)"
+                :aria-label="item.name + '，' + item.price + (quantities.has(item.id) ? '，已选' + quantities.get(item.id) + '次' : '')"
+                @click="applyServicePreset(item)"
+              >
+                <div class="service-preset-name text-xs font-bold leading-tight">{{ item.name }}</div>
+                <div class="service-preset-price text-xs font-black tabular-nums">{{ item.price }}<span v-if="quantities.has(item.id)"> ×{{ quantities.get(item.id) }}</span></div>
+              </button>
+            </div>
+            <button v-if="visibleServices.length < filteredServices.length" class="service-more" type="button" @click="serviceLimit += servicePageSize">
+              更多服务（还有 {{ filteredServices.length - visibleServices.length }} 项）
+            </button>
+          </div>
+
+          <ul v-if="selectedItems.length" ref="selectedList" class="sale-items" aria-label="已选服务项目">
+            <li v-for="item in selectedItems" :key="item.serviceId">
+              <span>{{ item.name }} <small>{{ formatYuan(item.unitPriceCents) }}</small></span>
+              <div class="sale-item-quantity">
+                <button type="button" :aria-label="`减少${item.name}`" @click="changeQuantity(item, -1)">−</button>
+                <span>{{ item.quantity }}</span>
+                <button type="button" :disabled="item.quantity >= 9999" :aria-label="`增加${item.name}`" @click="changeQuantity(item, 1)">＋</button>
+              </div>
+            </li>
+          </ul>
+          <label class="block space-y-1">
+            <span class="text-xs font-bold text-slate-600">补充说明（选填）</span>
+            <input
+              v-model.trim="form.note"
+              type="text"
+              maxlength="512"
+              placeholder="补充服务要求，不影响项目金额"
+              @focus="textEditing = true; centerOnFocus($event)"
+              class="w-full h-10 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 focus:bg-white focus:border-emerald-600 outline-none"
+            />
+          </label>
+        </div>
       </div>
 
       <!-- 底部固定触控键盘 -->
@@ -170,132 +173,135 @@
       aria-labelledby="recharge-sheet-title"
       @submit.prevent="review"
     >
-      <header class="recharge-header flex items-center justify-between px-4 py-2 border-b border-slate-100 shrink-0">
-        <div class="recharge-header-copy min-w-0">
-          <h2 id="recharge-sheet-title" class="modal-title text-base sm:text-lg font-black text-slate-900 flex items-center gap-1.5 m-0 truncate">
-            <span>会员充值</span>
-            <span class="text-emerald-800">· {{ currentMember.name }}</span>
-          </h2>
-          <p class="text-xs text-slate-500 font-medium mt-0.5 m-0">
-            {{ BigInt(currentMember.balanceCents) < 0n ? '当前欠款' : '可用余额' }}
-            <strong :class="BigInt(currentMember.balanceCents) < 0n ? 'text-rose-600' : 'text-slate-900'">{{ formatYuanAbs(currentMember.balanceCents) }}</strong>
-            {{ currentMember.phone ? ' · 手机尾号 ' + currentMember.phone.slice(-4) : ' · 未留手机号' }}
+      <SheetHandle :disabled="busy" @dismiss="onBackdropClick" />
+      <div class="sale-scroll">
+        <header class="recharge-header flex items-center justify-between px-4 py-2 border-b border-slate-100 shrink-0">
+          <div class="recharge-header-copy min-w-0">
+            <h2 id="recharge-sheet-title" class="modal-title text-base sm:text-lg font-black text-slate-900 flex items-center gap-1.5 m-0 truncate">
+              <span>会员充值</span>
+              <span class="text-emerald-800">· {{ currentMember.name }}</span>
+            </h2>
+            <p class="text-xs text-slate-500 font-medium mt-0.5 m-0">
+              {{ BigInt(currentMember.balanceCents) < 0n ? '当前欠款' : '可用余额' }}
+              <strong :class="BigInt(currentMember.balanceCents) < 0n ? 'text-rose-600' : 'text-slate-900'">{{ formatYuanAbs(currentMember.balanceCents) }}</strong>
+              {{ currentMember.phone ? ' · 手机尾号 ' + currentMember.phone.slice(-4) : ' · 未留手机号' }}
+            </p>
+          </div>
+          <button type="button" :disabled="busy" @click="requestClose" class="sheet-close" aria-label="关闭会员充值"><X :size="20" aria-hidden="true" /></button>
+        </header>
+
+        <p v-if="error" class="mx-4 mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold" role="alert">{{ error }}</p>
+        <p v-if="discardHint" class="mx-4 mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold" role="status">{{ discardHint }}</p>
+
+        <div class="recharge-content flex-1 overflow-y-auto p-4 space-y-3">
+          <p v-if="currentMember.notes" class="p-2 bg-amber-50 rounded-xl border border-amber-200 text-amber-950 text-xs font-bold leading-relaxed break-words m-0">
+            {{ memberNotesLabel }}：{{ currentMember.notes }}
           </p>
-        </div>
-        <button type="button" :disabled="busy" @click="requestClose" class="sheet-close" aria-label="关闭会员充值"><X :size="20" aria-hidden="true" /></button>
-      </header>
-
-      <p v-if="error" class="mx-4 mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold" role="alert">{{ error }}</p>
-      <p v-if="discardHint" class="mx-4 mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold" role="status">{{ discardHint }}</p>
-
-      <div class="recharge-content flex-1 overflow-y-auto p-4 space-y-3">
-        <p v-if="currentMember.notes" class="p-2 bg-amber-50 rounded-xl border border-amber-200 text-amber-950 text-xs font-bold leading-relaxed break-words m-0">
-          {{ memberNotesLabel }}：{{ currentMember.notes }}
-        </p>
-        <div v-if="BigInt(currentMember.balanceCents) < 0n" class="p-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold">
-          充值将优先抵扣欠款，结清后剩余金额转为可用余额。
-        </div>
-
-        <!-- 快捷充值套餐 -->
-        <div v-if="currentConfiguration.rechargePlans?.length" class="space-y-1.5">
-          <div class="flex items-center justify-between text-xs font-bold text-slate-600">
-            <span>快捷充值</span>
-            <button v-if="form.planId" type="button" class="reset-plan" @click="clearPlan">清空并手输</button>
-            <span v-else class="text-xs text-slate-500">点选自动计算</span>
+          <div v-if="BigInt(currentMember.balanceCents) < 0n" class="p-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold">
+            充值将优先抵扣欠款，结清后剩余金额转为可用余额。
           </div>
-          <div class="recharge-options grid grid-cols-3 gap-1.5">
-            <button
-              v-for="plan in visiblePlans"
-              :key="plan.id"
-              type="button"
-              class="p-2.5 rounded-xl border text-left btn-press"
-              :class="form.planId === plan.id ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs' : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'"
-              :aria-pressed="form.planId === plan.id"
-              @click="togglePlan(plan)"
-            >
-              <div class="text-sm font-black tabular-nums">{{ formatYuan(plan.payCents) }}</div>
-              <div
-                v-if="currentConfiguration.rechargeSettings?.giftEnabled && BigInt(plan.giftCents || 0) > 0n"
-                class="text-[11px] mt-0.5 opacity-90"
+
+          <!-- 快捷充值套餐 -->
+          <div v-if="currentConfiguration.rechargePlans?.length" class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs font-bold text-slate-600">
+              <span>快捷充值</span>
+              <button v-if="form.planId" type="button" class="reset-plan" @click="clearPlan">清空并手输</button>
+              <span v-else class="text-xs text-slate-500">点选自动计算</span>
+            </div>
+            <div class="recharge-options grid grid-cols-3 gap-1.5">
+              <button
+                v-for="plan in visiblePlans"
+                :key="plan.id"
+                type="button"
+                class="p-2.5 rounded-xl border text-left btn-press"
+                :class="form.planId === plan.id ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs' : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'"
+                :aria-pressed="form.planId === plan.id"
+                @click="togglePlan(plan)"
               >
-                送 {{ formatYuan(plan.giftCents) }}
+                <div class="text-sm font-black tabular-nums">{{ formatYuan(plan.payCents) }}</div>
+                <div
+                  v-if="currentConfiguration.rechargeSettings?.giftEnabled && BigInt(plan.giftCents || 0) > 0n"
+                  class="text-[11px] mt-0.5 opacity-90"
+                >
+                  送 {{ formatYuan(plan.giftCents) }}
+                </div>
+              </button>
+            </div>
+            <button v-if="visiblePlans.length < currentConfiguration.rechargePlans.length" type="button" class="service-more" @click="planLimit += servicePageSize">更多充值套餐</button>
+          </div>
+
+          <!-- 实收金额与赠送金额 -->
+          <div :class="currentConfiguration.rechargeSettings?.giftEnabled ? 'grid grid-cols-2 gap-2.5' : 'space-y-1'">
+            <label class="space-y-1 block">
+              <span class="text-xs font-bold text-slate-700">实收（元）</span>
+              <div class="recharge-input-box flex items-center bg-slate-50 border border-slate-200 rounded-xl px-3 focus-within:bg-white focus-within:border-emerald-600 focus-within:ring-1 focus-within:ring-emerald-600 transition-colors">
+                <span class="text-slate-500 font-bold text-base mr-1.5 select-none shrink-0" aria-hidden="true">¥</span>
+                <input
+                  aria-label="实收金额"
+                  v-model.trim="form.pay"
+                  inputmode="decimal"
+                  autocomplete="off"
+                  :readonly="Boolean(form.planId)"
+                  :data-initial-focus="amountInputVisible ? true : null"
+                  placeholder="0.00"
+                  required
+                  class="recharge-currency-input flex-1 min-w-0 h-11 bg-transparent border-0 outline-none text-base font-black text-slate-900 focus:ring-0 shadow-none"
+                  @focus="centerOnFocus"
+                />
               </div>
-            </button>
-          </div>
-          <button v-if="visiblePlans.length < currentConfiguration.rechargePlans.length" type="button" class="service-more" @click="planLimit += servicePageSize">更多充值套餐</button>
-        </div>
+            </label>
 
-        <!-- 实收金额与赠送金额 -->
-        <div :class="currentConfiguration.rechargeSettings?.giftEnabled ? 'grid grid-cols-2 gap-2.5' : 'space-y-1'">
+            <label v-if="currentConfiguration.rechargeSettings?.giftEnabled" class="space-y-1 block">
+              <span class="text-xs font-bold text-slate-700">赠送（元）</span>
+              <div class="recharge-input-box flex items-center bg-slate-50 border border-slate-200 rounded-xl px-3 focus-within:bg-white focus-within:border-emerald-600 focus-within:ring-1 focus-within:ring-emerald-600 transition-colors">
+                <span class="text-emerald-700 font-bold text-base mr-1.5 select-none shrink-0" aria-hidden="true">¥</span>
+                <input
+                  v-model="form.gift"
+                  aria-label="赠送金额"
+                  inputmode="decimal"
+                  autocomplete="off"
+                  :readonly="Boolean(form.planId)"
+                  :placeholder="automaticGiftDisplay"
+                  class="recharge-currency-input flex-1 min-w-0 h-11 bg-transparent border-0 outline-none text-base font-black text-emerald-800 focus:ring-0 shadow-none"
+                  @focus="centerOnFocus"
+                />
+              </div>
+            </label>
+          </div>
+
+          <p class="recharge-totals" aria-live="polite">到账合计 <strong>{{ rechargeAmounts.error ? '—' : creditDisplay }}</strong><span v-if="currentConfiguration.rechargeSettings?.giftEnabled"> · {{ form.gift.trim() === '' ? '自动赠送 ¥' + automaticGiftDisplay + '，可手填覆盖' : '赠送使用当前填写金额' }}</span></p>
+          <p v-if="form.pay && rechargeAmounts.error" class="text-xs text-rose-700" role="alert">{{ rechargeAmounts.error }}</p>
+          <!-- 收款方式 -->
+          <div class="space-y-1" role="radiogroup" aria-labelledby="recharge-payment-label">
+            <span id="recharge-payment-label" class="text-xs font-bold text-slate-600">收款方式（默认微信，请按实收渠道核对）</span>
+            <div class="grid grid-cols-4 gap-1.5">
+              <button
+                v-for="method in ['微信', '支付宝', '现金', '银行卡']"
+                :key="method"
+                type="button"
+                role="radio"
+                :aria-checked="form.payment === method"
+                class="h-10 rounded-xl border text-xs font-bold transition-colors btn-press"
+                :class="form.payment === method ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'"
+                @click="form.payment = method"
+              >
+                {{ method }}
+              </button>
+            </div>
+          </div>
+
           <label class="space-y-1 block">
-            <span class="text-xs font-bold text-slate-700">实收（元）</span>
-            <div class="recharge-input-box flex items-center bg-slate-50 border border-slate-200 rounded-xl px-3 focus-within:bg-white focus-within:border-emerald-600 focus-within:ring-1 focus-within:ring-emerald-600 transition-colors">
-              <span class="text-slate-500 font-bold text-base mr-1.5 select-none shrink-0" aria-hidden="true">¥</span>
-              <input
-                aria-label="实收金额"
-                v-model.trim="form.pay"
-                inputmode="decimal"
-                autocomplete="off"
-                :readonly="Boolean(form.planId)"
-                :data-initial-focus="amountInputVisible ? true : null"
-                placeholder="0.00"
-                required
-                class="recharge-currency-input flex-1 min-w-0 h-11 bg-transparent border-0 outline-none text-base font-black text-slate-900 focus:ring-0 shadow-none"
-                @focus="centerOnFocus"
-              />
-            </div>
-          </label>
-
-          <label v-if="currentConfiguration.rechargeSettings?.giftEnabled" class="space-y-1 block">
-            <span class="text-xs font-bold text-slate-700">赠送（元）</span>
-            <div class="recharge-input-box flex items-center bg-slate-50 border border-slate-200 rounded-xl px-3 focus-within:bg-white focus-within:border-emerald-600 focus-within:ring-1 focus-within:ring-emerald-600 transition-colors">
-              <span class="text-emerald-700 font-bold text-base mr-1.5 select-none shrink-0" aria-hidden="true">¥</span>
-              <input
-                v-model="form.gift"
-                aria-label="赠送金额"
-                inputmode="decimal"
-                autocomplete="off"
-                :readonly="Boolean(form.planId)"
-                :placeholder="automaticGiftDisplay"
-                class="recharge-currency-input flex-1 min-w-0 h-11 bg-transparent border-0 outline-none text-base font-black text-emerald-800 focus:ring-0 shadow-none"
-                @focus="centerOnFocus"
-              />
-            </div>
+            <span class="text-xs font-bold text-slate-600">充值备注（选填）</span>
+            <input
+              v-model.trim="form.note"
+              type="text"
+              maxlength="512"
+              placeholder="补充活动或收款说明"
+              class="w-full h-11 px-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 focus:bg-white focus:border-emerald-600 outline-none"
+              @focus="centerOnFocus"
+            />
           </label>
         </div>
-
-        <p class="recharge-totals" aria-live="polite">到账合计 <strong>{{ rechargeAmounts.error ? '—' : creditDisplay }}</strong><span v-if="currentConfiguration.rechargeSettings?.giftEnabled"> · {{ form.gift.trim() === '' ? '自动赠送 ¥' + automaticGiftDisplay + '，可手填覆盖' : '赠送使用当前填写金额' }}</span></p>
-        <p v-if="form.pay && rechargeAmounts.error" class="text-xs text-rose-700" role="alert">{{ rechargeAmounts.error }}</p>
-        <!-- 收款方式 -->
-        <div class="space-y-1" role="radiogroup" aria-labelledby="recharge-payment-label">
-          <span id="recharge-payment-label" class="text-xs font-bold text-slate-600">收款方式（默认微信，请按实收渠道核对）</span>
-          <div class="grid grid-cols-4 gap-1.5">
-            <button
-              v-for="method in ['微信', '支付宝', '现金', '银行卡']"
-              :key="method"
-              type="button"
-              role="radio"
-              :aria-checked="form.payment === method"
-              class="h-10 rounded-xl border text-xs font-bold transition-colors btn-press"
-              :class="form.payment === method ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'"
-              @click="form.payment = method"
-            >
-              {{ method }}
-            </button>
-          </div>
-        </div>
-
-        <label class="space-y-1 block">
-          <span class="text-xs font-bold text-slate-600">充值备注（选填）</span>
-          <input
-            v-model.trim="form.note"
-            type="text"
-            maxlength="512"
-            placeholder="补充活动或收款说明"
-            class="w-full h-11 px-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 focus:bg-white focus:border-emerald-600 outline-none"
-            @focus="centerOnFocus"
-          />
-        </label>
       </div>
 
       <!-- 底部核对操作栏 -->
@@ -317,137 +323,147 @@
     <!-- ======================================================== -->
     <section 
       v-else-if="type === 'reverse'"
-      class="app-modal-surface bg-white animate-slide-up flex flex-col max-w-lg mx-auto w-full p-4 rounded-t-[28px] shadow-2xl"
+      class="app-modal-surface reverse-sheet bg-white animate-slide-up flex flex-col max-w-lg mx-auto w-full p-4 rounded-t-[28px] shadow-2xl"
       role="dialog"
       aria-modal="true"
       aria-labelledby="reverse-sheet-title"
     >
-      <header class="flex items-center justify-between pb-2 border-b border-slate-100">
-        <h3 id="reverse-sheet-title" class="text-base font-black text-slate-900 m-0">账务冲正</h3>
-        <button type="button" :disabled="busy" @click="requestClose" aria-label="关闭账务冲正" class="sheet-close"><X :size="20" aria-hidden="true" /></button>
-      </header>
-      <p v-if="error" class="mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold" role="alert">{{ error }}</p>
-      <p v-if="discardHint" class="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold" role="status">{{ discardHint }}</p>
-      <div class="py-3 space-y-2 text-xs">
-        <p>原单号 <span class="selectable break-all">{{ entry?.id }}</span>，变动 {{ formatYuan(entry?.deltaCents) }}。冲正只调整账务，实际退款需另行处理。</p>
-        <label class="block space-y-1">
-          <span class="font-bold text-slate-700">冲正原因 <span class="text-rose-600">*</span></span>
-          <input v-model.trim="form.note" maxlength="1000" required placeholder="填写冲正原因" data-initial-focus class="w-full h-11 px-3 border border-slate-200 rounded-xl outline-none focus:border-emerald-600" @keydown.enter.prevent="review" />
-        </label>
-        <div class="flex flex-wrap gap-1.5" aria-label="常用冲正原因">
-          <button v-for="reason in reverseReasons" :key="reason" type="button" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 font-bold btn-press" @click="form.note = reason">{{ reason }}</button>
+      <SheetHandle :disabled="busy" @dismiss="onBackdropClick" />
+      <div class="sheet-scroll">
+        <header class="flex items-center justify-between pb-2 border-b border-slate-100">
+          <h3 id="reverse-sheet-title" class="text-base font-black text-slate-900 m-0">账务冲正</h3>
+          <button type="button" :disabled="busy" @click="requestClose" aria-label="关闭账务冲正" class="sheet-close"><X :size="20" aria-hidden="true" /></button>
+        </header>
+        <p v-if="error" class="mt-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold" role="alert">{{ error }}</p>
+        <p v-if="discardHint" class="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold" role="status">{{ discardHint }}</p>
+        <div class="py-3 space-y-2 text-xs">
+          <p>原单号 <span class="selectable break-all">{{ entry?.id }}</span>，变动 {{ formatYuan(entry?.deltaCents) }}。冲正只调整账务，实际退款需另行处理。</p>
+          <label class="block space-y-1">
+            <span class="font-bold text-slate-700">冲正原因 <span class="text-rose-600">*</span></span>
+            <input v-model.trim="form.note" maxlength="1000" required placeholder="填写冲正原因" data-initial-focus class="w-full h-11 px-3 border border-slate-200 rounded-xl outline-none focus:border-emerald-600" @keydown.enter.prevent="review" />
+          </label>
+          <div class="flex flex-wrap gap-1.5" aria-label="常用冲正原因">
+            <button v-for="reason in reverseReasons" :key="reason" type="button" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 font-bold btn-press" @click="form.note = reason">{{ reason }}</button>
+          </div>
         </div>
-      </div>
-      <p v-if="blockedReason" role="status" class="text-sm text-amber-800">{{ blockedReason }}</p>
-      <div class="grid grid-cols-2 gap-2 pt-2">
-        <button type="button" :disabled="busy" class="h-11 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs" @click="requestClose">取消</button>
-        <button type="button" class="h-11 rounded-xl bg-purple-700 text-white font-black text-xs" :disabled="busy || blocked" @click="review">核对冲正</button>
+        <p v-if="blockedReason" role="status" class="text-sm text-amber-800">{{ blockedReason }}</p>
+        <div class="grid grid-cols-2 gap-2 pt-2">
+          <button type="button" :disabled="busy" class="h-11 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs" @click="requestClose">取消</button>
+          <button type="button" class="h-11 rounded-xl bg-purple-700 text-white font-black text-xs" :disabled="busy || blocked" @click="review">核对冲正</button>
+        </div>
       </div>
     </section>
 
     <!-- ======================================================== -->
     <!-- 4. 二次防误触金额核对弹窗 (Confirmation Modal)             -->
     <!-- ======================================================== -->
+    <ModalTransition>
     <div
       v-if="preview"
       class="app-modal-backdrop feedback-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4 animate-fade-in backdrop-blur-xs"
       @click.self="dismissPreview"
     >
       <section 
-        class="app-modal-surface feedback-dialog sale-review w-full max-w-sm bg-white rounded-3xl p-5 text-center shadow-2xl animate-scale-up"
+        class="app-modal-surface feedback-dialog sale-review w-full max-w-sm bg-white p-5 text-center shadow-2xl animate-scale-up"
         :class="isPreviewDebt ? 'sale-review-debt' : 'sale-review-' + type"
         role="dialog" 
         aria-modal="true" 
         aria-labelledby="confirm-modal-title"
       >
-        <div class="sale-review-icon w-12 h-12 rounded-2xl mx-auto flex items-center justify-center font-black text-2xl shadow-xs"
-          :class="isPreviewDebt ? 'bg-rose-100 text-rose-600' : type === 'consume' ? 'bg-amber-100 text-amber-700' : type === 'reverse' ? 'bg-purple-100 text-purple-700' : 'bg-emerald-100 text-emerald-700'">
-          <TriangleAlert v-if="isPreviewDebt" :size="26" aria-hidden="true" />
-          <CreditCard v-else :size="26" aria-hidden="true" />
-        </div>
+        <SheetHandle :disabled="busy" @dismiss="dismissPreview" />
+        <div class="sheet-scroll">
+          <div class="sale-review-icon w-12 h-12 rounded-2xl mx-auto flex items-center justify-center font-black text-2xl shadow-xs"
+            :class="isPreviewDebt ? 'bg-rose-100 text-rose-600' : type === 'consume' ? 'bg-amber-100 text-amber-700' : type === 'reverse' ? 'bg-purple-100 text-purple-700' : 'bg-emerald-100 text-emerald-700'">
+            <TriangleAlert v-if="isPreviewDebt" :size="26" aria-hidden="true" />
+            <CreditCard v-else :size="26" aria-hidden="true" />
+          </div>
 
-        <h3 id="confirm-modal-title" class="mt-3 text-lg font-black text-slate-900 m-0">
-          {{ isPreviewDebt ? (type === 'recharge' ? '充值后仍有待结欠款' : '注意：本次交易将产生欠款') : type === 'consume' ? '请核对扣款金额' : type === 'recharge' ? '请核对充值信息' : '请核对冲正信息' }}
-        </h3>
-        <p class="mt-1 text-xs text-slate-500 m-0">
-          {{ isPreviewDebt ? (type === 'recharge' ? '本次充值将优先抵扣欠款，请核对还款金额。' : '确认后将记录欠款账目，请仔细核对。') : '请核对会员和金额，确认后提交。' }}
-        </p>
+          <h3 id="confirm-modal-title" class="mt-3 text-lg font-black text-slate-900 m-0">
+            {{ isPreviewDebt ? (type === 'recharge' ? '充值后仍有待结欠款' : '注意：本次交易将产生欠款') : type === 'consume' ? '请核对扣款金额' : type === 'recharge' ? '请核对充值信息' : '请核对冲正信息' }}
+          </h3>
+          <p class="mt-1 text-xs text-slate-500 m-0">
+            {{ isPreviewDebt ? (type === 'recharge' ? '本次充值将优先抵扣欠款，请核对还款金额。' : '确认后将记录欠款账目，请仔细核对。') : '请核对会员和金额，确认后提交。' }}
+          </p>
 
-        <div class="feedback-amount mt-3.5 rounded-2xl bg-slate-50 p-3.5 text-left text-xs space-y-2 border border-slate-200">
-          <div class="flex justify-between items-center text-slate-600">
-            <span>会员姓名</span>
-            <strong class="text-slate-900 font-extrabold text-sm">{{ currentMember.name }}</strong>
+          <div class="feedback-amount mt-3.5 rounded-2xl bg-slate-50 p-3.5 text-left text-xs space-y-2 border border-slate-200">
+            <div class="flex justify-between items-center text-slate-600">
+              <span>会员姓名</span>
+              <strong class="text-slate-900 font-extrabold text-sm">{{ currentMember.name }}</strong>
+            </div>
+            <div class="flex justify-between items-center text-slate-600">
+              <span>手机号码</span>
+              <strong class="font-mono text-slate-800">{{ formatPhone(currentMember.phone) || '未留手机号' }}</strong>
+            </div>
+            <div v-if="type === 'recharge'" class="flex justify-between items-center text-slate-600"><span>收款方式</span><strong>{{ preview.draft.payMethod }}</strong></div>
+            <ul v-if="type === 'consume'" class="sale-review-items"><li v-for="(item, index) in preview.draft.items" :key="index">{{ consumptionLineName(item, preview.draft) }} × {{ item.quantity }} <strong>{{ formatYuan(String(BigInt(item.unitPriceCents) * BigInt(item.quantity))) }}</strong></li></ul>
+            <div v-if="form.note" class="flex justify-between items-center text-slate-600">
+              <span>{{ type === 'reverse' ? '冲正原因' : '补充说明' }}</span>
+              <strong class="sale-review-note text-slate-800">{{ form.note }}</strong>
+            </div>
+            <div class="flex justify-between items-center text-slate-600">
+              <span>当前余额</span>
+              <strong class="tabular-nums" :class="BigInt(currentMember.balanceCents) < 0n ? 'text-rose-600' : 'text-slate-800'">{{ formatYuan(currentMember.balanceCents) }}</strong>
+            </div>
+            <div class="sale-review-amount pt-2 border-t border-slate-200 flex justify-between items-baseline">
+              <span class="text-slate-700 font-bold">{{ type === 'consume' ? '扣款金额' : type === 'recharge' ? '实收金额' : '冲正变动' }}</span>
+              <strong class="text-xl font-black tabular-nums" :class="type === 'consume' ? 'text-amber-700' : type === 'reverse' ? 'text-purple-700' : 'text-emerald-700'">
+                {{ formatYuan(type === 'recharge' ? preview.draft.actualPayCents : type === 'consume' ? preview.draft.amountCents : preview.financial.deltaCents) }}
+              </strong>
+            </div>
+            <div v-if="type === 'recharge' && currentConfiguration.rechargeSettings?.giftEnabled && BigInt(preview.draft.giftCents || 0) > 0n" class="flex justify-between items-center text-emerald-800 font-semibold">
+              <span>赠送额度</span>
+              <strong class="tabular-nums">{{ formatYuan(preview.draft.giftCents) }}</strong>
+            </div>
+            <div class="sale-review-balance pt-1.5 border-t border-dashed border-slate-200 flex justify-between items-center font-bold">
+              <span class="text-slate-600">{{ isPreviewDebt ? '交易后累计欠款' : '交易后可用余额' }}</span>
+              <strong class="text-sm font-black tabular-nums" :class="isPreviewDebt ? 'text-rose-600' : 'text-slate-900'">
+                {{ formatYuanAbs(preview.financial.balanceAfterCents) }}
+              </strong>
+            </div>
           </div>
-          <div class="flex justify-between items-center text-slate-600">
-            <span>手机号码</span>
-            <strong class="font-mono text-slate-800">{{ formatPhone(currentMember.phone) || '未留手机号' }}</strong>
-          </div>
-          <div v-if="type === 'recharge'" class="flex justify-between items-center text-slate-600"><span>收款方式</span><strong>{{ preview.draft.payMethod }}</strong></div>
-          <ul v-if="type === 'consume'" class="sale-review-items"><li v-for="(item, index) in preview.draft.items" :key="index">{{ consumptionLineName(item, preview.draft) }} × {{ item.quantity }} <strong>{{ formatYuan(String(BigInt(item.unitPriceCents) * BigInt(item.quantity))) }}</strong></li></ul>
-          <div v-if="form.note" class="flex justify-between items-center text-slate-600">
-            <span>{{ type === 'reverse' ? '冲正原因' : '补充说明' }}</span>
-            <strong class="sale-review-note text-slate-800">{{ form.note }}</strong>
-          </div>
-          <div class="flex justify-between items-center text-slate-600">
-            <span>当前余额</span>
-            <strong class="tabular-nums" :class="BigInt(currentMember.balanceCents) < 0n ? 'text-rose-600' : 'text-slate-800'">{{ formatYuan(currentMember.balanceCents) }}</strong>
-          </div>
-          <div class="sale-review-amount pt-2 border-t border-slate-200 flex justify-between items-baseline">
-            <span class="text-slate-700 font-bold">{{ type === 'consume' ? '扣款金额' : type === 'recharge' ? '实收金额' : '冲正变动' }}</span>
-            <strong class="text-xl font-black tabular-nums" :class="type === 'consume' ? 'text-amber-700' : type === 'reverse' ? 'text-purple-700' : 'text-emerald-700'">
-              {{ formatYuan(type === 'recharge' ? preview.draft.actualPayCents : type === 'consume' ? preview.draft.amountCents : preview.financial.deltaCents) }}
-            </strong>
-          </div>
-          <div v-if="type === 'recharge' && currentConfiguration.rechargeSettings?.giftEnabled && BigInt(preview.draft.giftCents || 0) > 0n" class="flex justify-between items-center text-emerald-800 font-semibold">
-            <span>赠送额度</span>
-            <strong class="tabular-nums">{{ formatYuan(preview.draft.giftCents) }}</strong>
-          </div>
-          <div class="sale-review-balance pt-1.5 border-t border-dashed border-slate-200 flex justify-between items-center font-bold">
-            <span class="text-slate-600">{{ isPreviewDebt ? '交易后累计欠款' : '交易后可用余额' }}</span>
-            <strong class="text-sm font-black tabular-nums" :class="isPreviewDebt ? 'text-rose-600' : 'text-slate-900'">
-              {{ formatYuanAbs(preview.financial.balanceAfterCents) }}
-            </strong>
-          </div>
-        </div>
 
-        <div v-if="debtConsentRequired" class="mt-3 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-left">
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input v-model="form.allowDebt" type="checkbox" :disabled="busy" class="w-4 h-4 rounded text-rose-600 accent-rose-600" />
-            <span class="text-xs font-black text-rose-800">我已知晓并同意记录本次欠款</span>
-          </label>
-        </div>
+          <div v-if="debtConsentRequired" class="mt-3 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-left">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input v-model="form.allowDebt" type="checkbox" :disabled="busy" class="w-4 h-4 rounded text-rose-600 accent-rose-600" />
+              <span class="text-xs font-black text-rose-800">我已知晓并同意记录本次欠款</span>
+            </label>
+          </div>
 
-        <div v-if="busy && (slow || offline)" class="mt-3 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-left text-xs font-bold text-amber-900" role="status">
-          <p class="m-0">提交时间较长，网络可能不稳定。请不要重复提交；可先离开本页，稍后在页面顶部的待办或账务流水里核对这笔原单。</p>
-          <button type="button" class="mt-2 h-10 w-full rounded-xl border border-amber-300 bg-white text-amber-900 font-bold btn-press" @click="leaveWhileWaiting">先离开，稍后核对</button>
-        </div>
+          <div v-if="busy && (slow || offline)" class="mt-3 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-left text-xs font-bold text-amber-900" role="status">
+            <p class="m-0">提交时间较长，网络可能不稳定。请不要重复提交；可先离开本页，稍后在页面顶部的待办或账务流水里核对这笔原单。</p>
+            <button type="button" class="mt-2 h-10 w-full rounded-xl border border-amber-300 bg-white text-amber-900 font-bold btn-press" @click="leaveWhileWaiting">先离开，稍后核对</button>
+          </div>
 
-        <div class="sale-review-actions mt-4 grid grid-cols-2 gap-2.5">
-          <button 
-            type="button" 
-            class="h-12 rounded-xl border border-slate-200 text-sm font-bold text-slate-700 hover:bg-slate-50 btn-press"
-            :disabled="busy"
-            @click="dismissPreview"
-          >
-            返回修改
-          </button>
-          <button 
-            type="button" 
-            :disabled="busy || blocked || (debtConsentRequired && !form.allowDebt)"
-            class="h-12 rounded-xl text-white font-black text-sm shadow-md btn-press disabled:opacity-50 flex items-center justify-center gap-1"
-            :class="type === 'consume' ? 'bg-gradient-to-r from-amber-600 to-amber-700' : type === 'reverse' ? 'bg-gradient-to-r from-purple-600 to-purple-700' : 'bg-gradient-to-r from-emerald-600 to-emerald-700'"
-            @click="commit"
-          >
-            <span v-if="busy">提交中…</span>
-            <span v-else>{{ type === 'consume' ? '确认扣款' : type === 'recharge' ? '确认充值' : '确认冲正' }}</span>
-          </button>
+          <div class="sale-review-actions mt-4 grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              class="h-12 rounded-xl border border-slate-200 text-sm font-bold text-slate-700 hover:bg-slate-50 btn-press"
+              :disabled="busy"
+              @click="dismissPreview"
+            >
+              返回修改
+            </button>
+            <button
+              type="button"
+              :disabled="busy || blocked || (debtConsentRequired && !form.allowDebt)"
+              class="h-12 rounded-xl text-white font-black text-sm shadow-md btn-press disabled:opacity-50 flex items-center justify-center gap-1"
+              :class="type === 'consume' ? 'bg-gradient-to-r from-amber-600 to-amber-700' : type === 'reverse' ? 'bg-gradient-to-r from-purple-600 to-purple-700' : 'bg-gradient-to-r from-emerald-600 to-emerald-700'"
+              @click="commit"
+            >
+              <span v-if="busy">提交中…</span>
+              <span v-else>{{ type === 'consume' ? '确认扣款' : type === 'recharge' ? '确认充值' : '确认冲正' }}</span>
+            </button>
+          </div>
         </div>
       </section>
     </div>
+    </ModalTransition>
   </div>
 </template>
 
 <script setup>
+import SheetHandle from './SheetHandle.vue';
+import ModalTransition from './ModalTransition.vue';
 import { computed, nextTick, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue';
 import { CreditCard, TriangleAlert, X } from 'lucide-vue-next';
 import { consumptionLineName, displayAbsoluteCents, displayCents, formatYuan, formatYuanAbs, suggestedGift, yuanCents } from '../relational-presentation.js';

@@ -23,11 +23,11 @@ function isWelcomeRequest(req) {
       /(consume|recharge|query|balance|confirm|deny|cancel)/.test(intent) ||
       /(消费|扣款|扣除|结账|买单|充值|充|存|查一下|查询|查|看看|看|余额|流水)/.test(utterance)) return false;
   return (!req.intentName && !utterance) || intent.includes('welcome') || intent.includes('default') ||
-    /^(?:打开)?(?:会员管家|梦飞管家)$/.test(utterance);
+    /^(?:打开)?(?:笑脸会员|会员管家|梦飞管家)$/.test(utterance);
 }
 
 function getDialogReply(utterance) {
-  const clean = (utterance || '').replace(/^(天猫精灵|打开会员管家|会员管家|打开梦飞管家|梦飞管家|请|帮我)/g, '').trim();
+  const clean = (utterance || '').replace(/^(天猫精灵|打开笑脸会员|笑脸会员|打开会员管家|会员管家|打开梦飞管家|梦飞管家|请|帮我)/g, '').trim();
   if (/^(取消|不要|算了|不对|别记|别扣|不充|否认|不用|不用了|不要了|按错了)$/.test(clean)) return 'deny';
   if (/^(确认|确定|是的|好的|对的|没错|没问题|要的|同意|成|确认扣款|确认充值|可以|行)$/.test(clean)) return 'confirm';
   return '';

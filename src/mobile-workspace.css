@@ -251,8 +251,67 @@ html.native-system-insets { --safe-top: 0px; --safe-bottom: 0px; }
   .app-shell .header-inner { padding-block: 8px; }
   .app-shell .cashier-content { padding-top: 12px; }
 }
+/* 编辑、交易和核对可连续打开。保留底层档案的滚动位置，避免多个标题和遮罩叠在一起。 */
+@media (max-width: 1023.98px) {
+  .app-shell .member-detail-backdrop { transition: opacity 145ms ease; }
+  .app-shell .member-detail-backdrop.detail-covered { opacity: 0; }
+  .app-shell .app-modal-backdrop.review-open { background-color: rgb(8 32 29 / 15%); }
+}
+
+/* 切换缓存页时只移动内容，避免 transform 改变吸顶栏、固定导航及交易弹窗的定位。 */
+@media screen and (max-width: 1023.98px) and (prefers-reduced-motion: no-preference) {
+  .app-shell {
+    --ease-in-view: cubic-bezier(.2,.75,.25,1);
+  }
+  .app-shell :is(.member-toolbar, .customer-list, .customer-empty, .ledger-tabs, .financial-overview, .reports-page, .notice-center),
+  .app-shell .ledger-page > div:not(.app-modal-backdrop) {
+    animation: contentEnter 200ms var(--ease-in-view);
+  }
+  .app-shell .settings-nav { animation: contentEnter 200ms var(--ease-in-view); }
+  .app-shell .settings-detail { animation: settingsEnter 220ms var(--ease-in-view); }
+  .app-shell .customer-filter-menu {
+    transform-origin: top right;
+    animation: menuEnter 155ms var(--ease-in-view);
+  }
+  .app-shell .member-scopes .member-scope::after {
+    animation: scopeEnter 170ms var(--ease-in-view);
+  }
+  .app-shell .app-nav-item.nav-active svg { animation: navSelect 230ms var(--ease-in-view); }
+  .app-shell :is(.service-preset, .recharge-options button, .ledger-tabs button) {
+    transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 120ms ease;
+  }
+  .app-shell :is(.service-preset, .recharge-options button, .ledger-tabs button):active:not(:disabled) {
+    transform: scale(.97);
+  }
+  .app-shell .sale-items li, .app-shell .book-success { animation: contentEnter 160ms var(--ease-in-view); }
+  .financial-mask { animation: fadeIn 150ms ease-out; }
+}
+@keyframes contentEnter {
+  from { opacity: .35; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes settingsEnter {
+  from { opacity: .4; transform: translateX(20px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes menuEnter {
+  from { opacity: 0; transform: translateY(-4px) scale(.97); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes scopeEnter {
+  from { transform: scaleX(.25); opacity: .5; }
+  to { transform: scaleX(1); opacity: 1; }
+}
+@keyframes navSelect {
+  from { transform: translateY(1px) scale(.93); }
+  60% { transform: translateY(-2px) scale(1.04); }
+  to { transform: translateY(-1px); }
+}
+
 /* 减少动画干扰 */
 @media (prefers-reduced-motion: reduce) {
+  .app-modal-backdrop.animate-fade-in { animation: none; }
+  .app-shell .member-detail-backdrop { transition: none; }
   *, *::before, *::after {
     animation-duration: .01ms !important; 
     animation-iteration-count: 1 !important; 

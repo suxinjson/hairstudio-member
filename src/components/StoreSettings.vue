@@ -2,7 +2,7 @@
   <section class="space-y-4" aria-label="门店设置">
     <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
       <h2 class="sr-only">门店设置</h2>
-      <p class="text-sm text-slate-600">软件名称为“会员管家”，以下内容按自己的门店配置。</p>
+      <p class="text-sm text-slate-600">软件名称为“笑脸会员”，以下内容按自己的门店配置。</p>
       <p v-if="!canEdit" class="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-bold text-amber-900" role="status">
         <Lock :size="18" class="mt-0.5 shrink-0" aria-hidden="true" />{{ readonlyReason }}
       </p>

@@ -1,4 +1,4 @@
-export const APP_NAME = '会员管家';
+export const APP_NAME = '笑脸会员';
 export const STORE_PROFILE_KEY = 'member_store_profile_v1';
 export const DEFAULT_STORE_PROFILE = Object.freeze({
   name: '我的门店', phone: '', address: '', memberNotesLabel: '会员偏好与备注',

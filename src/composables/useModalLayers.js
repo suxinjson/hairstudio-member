@@ -3,7 +3,7 @@ import { onMounted, onScopeDispose } from 'vue';
 // One owner per cashier root. Nested sheets keep their own return focus;
 // background controls are inert until the last sheet has closed.
 export function useModalLayers({ onEscape } = {}) {
-  let observer, root, active = null, overflow = null, lastTrigger = null;
+  let observer, root, active = null, previousOverflowY = null, lastTrigger = null;
   const frames = new Map(), blocked = new Map();
   const visible = element => {
     for (let node = element; node instanceof window.HTMLElement; node = node.parentElement) {
@@ -32,6 +32,11 @@ export function useModalLayers({ onEscape } = {}) {
   const focus = element => {
     if (element?.isConnected && visible(element) && !element.closest('[inert]')) element.focus({ preventScroll: true });
   };
+  function unlockScroll() {
+    if (previousOverflowY === null) return;
+    document.documentElement.style.overflowY = previousOverflowY;
+    previousOverflowY = null;
+  }
   function sync() {
     const layers = [...(root?.querySelectorAll('.app-modal-backdrop') || [])].filter(visible);
     layers.sort((a, b) => (Number.parseInt(window.getComputedStyle(a).zIndex) || 0) - (Number.parseInt(window.getComputedStyle(b).zIndex) || 0));
@@ -41,15 +46,15 @@ export function useModalLayers({ onEscape } = {}) {
     active = next;
     if (!next) {
       restoreBackground();
-      if (overflow !== null) { document.body.style.overflow = overflow.body; document.documentElement.style.overflowY = overflow.html; }
-      overflow = null;
+      unlockScroll();
       focus(previousFrame?.returnFocus);
       frames.clear();
       return;
     }
-    if (overflow === null) {
-      overflow = { body: document.body.style.overflow, html: document.documentElement.style.overflowY };
-      document.body.style.overflow = 'hidden'; document.documentElement.style.overflowY = 'hidden';
+    if (previousOverflowY === null) {
+      // 只锁视口。body 变成滚动容器会让 sticky 店铺栏跟随已滚动的文档移出屏幕。
+      previousOverflowY = document.documentElement.style.overflowY;
+      document.documentElement.style.overflowY = 'hidden';
     }
     if (!frames.has(next)) {
       const surface = next.querySelector('[role="dialog"], [role="alertdialog"]') || next;
@@ -82,6 +87,7 @@ export function useModalLayers({ onEscape } = {}) {
   // 应用内确认框（ConfirmModal）靠它响应 Esc 与 Android 返回键，外壳不需要知道是哪个组件开的。
   function dismissTop() {
     if (!active) return false;
+    if (active.hasAttribute('data-leaving')) return true;
     const event = new window.CustomEvent('app-modal-escape', { cancelable: true });
     active.dispatchEvent(event);
     return event.defaultPrevented;
@@ -124,7 +130,7 @@ export function useModalLayers({ onEscape } = {}) {
     root?.removeEventListener('pointerdown', pointer, true);
     active = null;
     restoreBackground();
-    if (overflow !== null) { document.body.style.overflow = overflow.body; document.documentElement.style.overflowY = overflow.html; }
+    unlockScroll();
     frames.clear();
   });
   return { dismissTop };

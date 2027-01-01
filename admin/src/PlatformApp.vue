@@ -8,7 +8,7 @@
       </section>
     </div>
     <div v-else class="workspace">
-      <aside><div class="brand"><img src="/member-light.svg" alt="" width="34" height="34" /><span>会员管家<small>平台控制台</small></span></div><nav aria-label="平台管理导航"><button v-for="item in navigation" :key="item.key" :class="{ active: tab === item.key }" :aria-current="tab === item.key ? 'page' : undefined" @click="navigate(item.key)"><component :is="item.icon" :size="18" />{{ item.label }}</button></nav><div class="operator"><strong>{{ user.displayName }}</strong><small>{{ roleNames[user.role] }}</small><button @click="logout" :disabled="busy">退出平台账号</button></div></aside>
+      <aside><div class="brand"><img src="/member-light.svg" alt="" width="34" height="34" /><span>笑脸会员<small>平台控制台</small></span></div><nav aria-label="平台管理导航"><button v-for="item in navigation" :key="item.key" :class="{ active: tab === item.key }" :aria-current="tab === item.key ? 'page' : undefined" @click="navigate(item.key)"><component :is="item.icon" :size="18" />{{ item.label }}</button></nav><div class="operator"><strong>{{ user.displayName }}</strong><small>{{ roleNames[user.role] }}</small><button @click="logout" :disabled="busy">退出平台账号</button></div></aside>
       <div class="work-area"><header><div><span class="eyebrow">平台 / {{ currentTitle }}</span><h1>{{ currentTitle }}</h1></div><span class="scope">跨门店 · 平台权限</span></header>
         <main><p v-if="idleWarning" class="error idle-warning" role="alert">{{ idleWarning }} 秒后将因长时间未操作自动退出平台账号。<button type="button" @click="touch">继续使用</button></p><p v-if="error" class="error" role="alert">{{ error }}</p><p v-if="message" class="success" role="status">{{ message }}</p>
           <template v-if="tab === 'stores'">

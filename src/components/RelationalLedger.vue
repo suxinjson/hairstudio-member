@@ -57,7 +57,9 @@
     </p>
 
     <!-- 冲正弹窗 -->
+    <ModalTransition>
     <RelationalSale v-if="reversing" ref="saleForm" v-bind="reversing" :key="reversing.entry.id" :workspace="workspace" :offline="offline" type="reverse" @close="reversing = null" @done="reversed" />
+    </ModalTransition>
 
     <div v-if="page.error.value" class="book-panel book-alert" role="alert"><p>{{ page.error.value }}</p><button type="button" :disabled="page.busy.value" @click="search">重试查询流水</button></div>
     <div v-if="page.busy.value && !page.rows.value.length && !page.error.value" class="bg-white border border-slate-200 rounded-2xl p-8 text-center" role="status">
@@ -142,6 +144,7 @@
 </template>
 
 <script setup>
+import ModalTransition from './ModalTransition.vue';
 import { ref, shallowRef, computed, watch, onScopeDispose } from 'vue';
 import { ArrowUpDown, Download, Printer, User } from 'lucide-vue-next';
 import { useRelationalPage } from '../composables/useRelationalPage.js';

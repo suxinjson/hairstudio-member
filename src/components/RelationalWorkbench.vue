@@ -171,7 +171,7 @@
     <!-- 桌面侧边栏的品牌区（手机隐藏） -->
     <div class="app-nav-brand desktop-only" aria-hidden="true">
       <img src="/member-light.svg" alt="" width="36" height="36" class="app-nav-brand-icon" />
-      <span class="app-nav-brand-name">会员管家</span>
+      <span class="app-nav-brand-name">笑脸会员</span>
     </div>
     <div class="grid h-16 max-w-lg mx-auto" :style="{ gridTemplateColumns: 'repeat(' + navigationCount + ', minmax(0, 1fr))' }">
       <button 

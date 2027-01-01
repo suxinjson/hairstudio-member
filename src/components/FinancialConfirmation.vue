@@ -1,40 +1,47 @@
 <template>
   <Teleport to="#app">
+    <ModalTransition>
     <div v-if="review" class="app-modal-backdrop financial-mask" @click.self="close">
-      <section class="financial-dialog book-stack" role="dialog" aria-modal="true" aria-labelledby="financial-confirm-title">
-        <h2 id="financial-confirm-title" ref="heading" tabindex="-1" data-initial-focus>{{ review.type === 'recharge' ? '请核对本次收款与充值' : review.type === 'reverse' ? '请核对本次冲正' : '请核对本次扣款' }}</h2>
-        <p><strong>{{ review.review?.memberName || '会员' }}</strong><span v-if="review.review?.phoneTail">（手机尾号 {{ review.review.phoneTail }}）</span></p>
-        <p v-if="review.type === 'consume' && review.command" class="break-all">本次消费 · {{ consumptionLabel(review.command) }}</p>
-        <template v-if="review.review">
-          <p v-if="review.review.recentCount">这位会员近三分钟已有 {{ review.review.recentCount }} 笔同类操作，请确认本次是另一笔真实{{ review.type === 'recharge' ? '收款' : '消费' }}。</p>
-          <ul class="financial-recent">
-            <li v-for="entry in review.review.recent" :key="entry.entryId">
-              {{ time(entry.occurredAt) }} · {{ entry.operator }} · {{ entry.type === 'recharge' ? '充值实收' : '扣款' }} ¥{{ amount(entry.type === 'recharge' ? entry.actualPayCents : entry.deltaCents) }}
-              <span v-if="entry.type === 'recharge' && entry.giftCents !== '0'">，赠送 ¥{{ displayCents(entry.giftCents) }}</span>
-              <strong v-if="entry.reversed">（已冲正）</strong>
-            </li>
-          </ul>
-          <p><strong>本次尚未{{ review.type === 'recharge' ? '充值入账' : review.type === 'reverse' ? '冲正入账' : '扣款' }}。</strong></p>
-          <p v-if="review.type === 'recharge'">本次实收 ¥{{ displayCents(review.command.actualPayCents) }}，赠送 ¥{{ displayCents(review.command.giftCents || '0') }}。请核实另有一笔实际收款。</p>
-          <p v-else-if="review.type === 'consume'">本次准备扣 ¥{{ amount(review.review.deltaCents) }}。</p>
-          <p v-else>本次冲正将{{ BigInt(review.review.deltaCents) > 0n ? '返还' : '扣回' }} ¥{{ amount(review.review.deltaCents) }}。</p>
-          <p>当前余额 ¥{{ displayCents(review.review.balanceBeforeCents) }}，继续后余额 ¥{{ displayCents(review.review.balanceAfterCents) }}。</p>
-          <p v-if="sameAmount">本次金额与最近一笔相同，请留意是否重复录入。</p>
-        </template>
-        <p v-if="offline" role="status">当前离线，联网后请在提醒中心按原单核对，避免重复办理。</p>
-        <p v-if="error" class="book-alert" role="alert">{{ error }}</p>
-        <div class="book-actions">
-          <button type="button" :disabled="busy || offline" @click="act('cancel')">取消本次</button>
-          <button v-if="review.confirmationToken" type="button" class="book-primary" :disabled="busy || offline" @click="act('confirm')">{{ review.type === 'recharge' ? '已核实另一笔收款，继续充值' : review.type === 'reverse' ? '已核对，确认冲正' : '这是另一笔，继续扣 ¥' + amount(review.review.deltaCents) }}</button>
-          <button v-else type="button" class="book-primary" :disabled="busy || offline" @click="act('review')">重新核对</button>
-          <button type="button" :disabled="busy" @click="close">稍后到提醒中心处理</button>
+      <section class="app-modal-surface financial-dialog book-stack" role="dialog" aria-modal="true" aria-labelledby="financial-confirm-title">
+        <SheetHandle :disabled="busy" @dismiss="close" />
+        <div class="sheet-scroll">
+          <h2 id="financial-confirm-title" ref="heading" tabindex="-1" data-initial-focus>{{ review.type === 'recharge' ? '请核对本次收款与充值' : review.type === 'reverse' ? '请核对本次冲正' : '请核对本次扣款' }}</h2>
+          <p><strong>{{ review.review?.memberName || '会员' }}</strong><span v-if="review.review?.phoneTail">（手机尾号 {{ review.review.phoneTail }}）</span></p>
+          <p v-if="review.type === 'consume' && review.command" class="break-all">本次消费 · {{ consumptionLabel(review.command) }}</p>
+          <template v-if="review.review">
+            <p v-if="review.review.recentCount">这位会员近三分钟已有 {{ review.review.recentCount }} 笔同类操作，请确认本次是另一笔真实{{ review.type === 'recharge' ? '收款' : '消费' }}。</p>
+            <ul class="financial-recent">
+              <li v-for="entry in review.review.recent" :key="entry.entryId">
+                {{ time(entry.occurredAt) }} · {{ entry.operator }} · {{ entry.type === 'recharge' ? '充值实收' : '扣款' }} ¥{{ amount(entry.type === 'recharge' ? entry.actualPayCents : entry.deltaCents) }}
+                <span v-if="entry.type === 'recharge' && entry.giftCents !== '0'">，赠送 ¥{{ displayCents(entry.giftCents) }}</span>
+                <strong v-if="entry.reversed">（已冲正）</strong>
+              </li>
+            </ul>
+            <p><strong>本次尚未{{ review.type === 'recharge' ? '充值入账' : review.type === 'reverse' ? '冲正入账' : '扣款' }}。</strong></p>
+            <p v-if="review.type === 'recharge'">本次实收 ¥{{ displayCents(review.command.actualPayCents) }}，赠送 ¥{{ displayCents(review.command.giftCents || '0') }}。请核实另有一笔实际收款。</p>
+            <p v-else-if="review.type === 'consume'">本次准备扣 ¥{{ amount(review.review.deltaCents) }}。</p>
+            <p v-else>本次冲正将{{ BigInt(review.review.deltaCents) > 0n ? '返还' : '扣回' }} ¥{{ amount(review.review.deltaCents) }}。</p>
+            <p>当前余额 ¥{{ displayCents(review.review.balanceBeforeCents) }}，继续后余额 ¥{{ displayCents(review.review.balanceAfterCents) }}。</p>
+            <p v-if="sameAmount">本次金额与最近一笔相同，请留意是否重复录入。</p>
+          </template>
+          <p v-if="offline" role="status">当前离线，联网后请在提醒中心按原单核对，避免重复办理。</p>
+          <p v-if="error" class="book-alert" role="alert">{{ error }}</p>
+          <div class="book-actions">
+            <button type="button" :disabled="busy || offline" @click="act('cancel')">取消本次</button>
+            <button v-if="review.confirmationToken" type="button" class="book-primary" :disabled="busy || offline" @click="act('confirm')">{{ review.type === 'recharge' ? '已核实另一笔收款，继续充值' : review.type === 'reverse' ? '已核对，确认冲正' : '这是另一笔，继续扣 ¥' + amount(review.review.deltaCents) }}</button>
+            <button v-else type="button" class="book-primary" :disabled="busy || offline" @click="act('review')">重新核对</button>
+            <button type="button" :disabled="busy" @click="close">稍后到提醒中心处理</button>
+          </div>
         </div>
       </section>
     </div>
+    </ModalTransition>
   </Teleport>
 </template>
 
 <script setup>
+import SheetHandle from './SheetHandle.vue';
+import ModalTransition from './ModalTransition.vue';
 import { computed, nextTick, ref, watch } from 'vue';
 import { consumptionLabel, displayCents, displayAbsoluteCents } from '../relational-presentation.js';
 const props = defineProps({ offline: Boolean, workspace: { type: Object, required: true } });

@@ -7,8 +7,8 @@
         <div class="header-brand flex items-center gap-2.5 min-w-0 flex-1">
           <img src="/member.svg" alt="" width="36" height="36" class="brand-icon shrink-0" />
           <div class="brand-copy min-w-0">
-            <h1 class="brand-title text-base font-black text-slate-900 tracking-tight m-0 truncate leading-tight" :aria-label="storeName || '会员管家'" :title="storeName || '会员管家'">
-              {{ storeName || '会员管家' }}
+            <h1 class="brand-title text-base font-black text-slate-900 tracking-tight m-0 truncate leading-tight" :aria-label="storeName || '笑脸会员'" :title="storeName || '笑脸会员'">
+              {{ storeName || '笑脸会员' }}
             </h1>
             <p class="header-meta m-0 text-xs text-slate-500 font-medium flex items-center gap-1.5 mt-0.5 truncate">
               <span class="w-2 h-2 rounded-full shrink-0" :class="cloudOnline ? 'bg-emerald-500' : 'bg-amber-400'"></span>
@@ -109,7 +109,7 @@ const props = defineProps({
   notices: { type: Array, default: () => [] },
   ledgerView: { type: String, default: 'summary' },
   cloudLocked: Boolean,
-  storeName: { type: String, default: '会员管家' },
+  storeName: { type: String, default: '笑脸会员' },
   cloudBinding: Boolean,
   cloudOnline: Boolean,
   hasStorageError: Boolean,

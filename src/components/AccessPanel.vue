@@ -1,7 +1,7 @@
 <template>
   <div class="access-panel">
     <div class="access-brand">
-      <h1 class="access-wordmark"><img src="/member-light.svg" alt="" width="43" height="43" />会员管家</h1>
+      <h1 class="access-wordmark"><img src="/member-light.svg" alt="" width="43" height="43" />笑脸会员</h1>
       <p>{{ section }}</p>
       <svg class="access-art" viewBox="0 0 420 320" fill="none" aria-hidden="true" focusable="false">
         <defs>

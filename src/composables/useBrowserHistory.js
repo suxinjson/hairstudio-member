@@ -24,7 +24,7 @@ export function parseRoute(hash) {
 }
 
 export function routeTitle(route, storeName = '') {
-  return (PAGE_TITLES[route?.page] || '收银') + ' · ' + (storeName || '会员管家');
+  return (PAGE_TITLES[route?.page] || '收银') + ' · ' + (storeName || '笑脸会员');
 }
 
 // route(): 当前页面状态，未登录或工作台未挂载时返回 null；apply(route): 把地址栏里的路由应用到界面。
